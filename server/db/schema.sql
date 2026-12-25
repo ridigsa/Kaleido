@@ -432,7 +432,7 @@ CREATE TYPE room_kind AS ENUM ('auditorium', 'seminar_hall', 'classroom', 'lab',
 
 CREATE TABLE rooms (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  name       text NOT NULL UNIQUE,
+  name       text NOT NULL UNIQUE CHECK (length(btrim(name)) > 0),
   building   text,
   kind       room_kind NOT NULL DEFAULT 'other',
   capacity   integer NOT NULL CHECK (capacity > 0),
@@ -445,6 +445,9 @@ CREATE TABLE rooms (
 CREATE TRIGGER rooms_updated_at BEFORE UPDATE ON rooms
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+-- A club requests a slot (pending); an admin approves or rejects it. The
+-- club, or an admin, can cancel a pending or approved booking before it
+-- starts, which frees the slot. rejected and cancelled are final.
 CREATE TYPE booking_status AS ENUM ('pending', 'approved', 'rejected', 'cancelled');
 
 CREATE TABLE bookings (
@@ -467,11 +470,17 @@ CREATE TABLE bookings (
   reviewed_by        uuid REFERENCES users (id),
   reviewed_at        timestamptz,
   review_note        text,
+  cancelled_by       uuid REFERENCES users (id),
+  cancelled_at       timestamptz,
+  cancel_reason      text,
   created_at         timestamptz NOT NULL DEFAULT now(),
   updated_at         timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT booking_time_order CHECK (ends_at > starts_at),
   CONSTRAINT booking_review_recorded CHECK (
     status NOT IN ('approved', 'rejected') OR (reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)
+  ),
+  CONSTRAINT booking_cancel_recorded CHECK (
+    (status = 'cancelled') = (cancelled_by IS NOT NULL AND cancelled_at IS NOT NULL)
   ),
   -- Many clubs may request the same slot; only one request can be approved.
   -- Two admins approving overlapping requests at the same instant still
@@ -484,6 +493,40 @@ CREATE INDEX bookings_room_slot_idx ON bookings USING gist (room_id, slot);
 CREATE INDEX bookings_status_idx ON bookings (status, starts_at);
 CREATE INDEX bookings_requested_by_idx ON bookings (requested_by, created_at DESC);
 
+-- Status moves only forward: pending -> approved | rejected | cancelled,
+-- approved -> cancelled. Only an admin can approve or reject. The room, the
+-- time and the requester never change; a different slot is a new request.
+CREATE FUNCTION bookings_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.room_id, NEW.requested_by, NEW.starts_at, NEW.ends_at)
+     IS DISTINCT FROM (OLD.room_id, OLD.requested_by, OLD.starts_at, OLD.ends_at) THEN
+    RAISE EXCEPTION 'A booking''s room, time and requester cannot be changed; make a new request'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF OLD.status IN ('rejected', 'cancelled') THEN
+      RAISE EXCEPTION 'This booking is already % and cannot change', OLD.status
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF OLD.status = 'approved' AND NEW.status <> 'cancelled' THEN
+      RAISE EXCEPTION 'An approved booking can only be cancelled'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF NEW.status IN ('approved', 'rejected')
+       AND NOT EXISTS (SELECT 1 FROM users WHERE id = NEW.reviewed_by AND role = 'admin') THEN
+      RAISE EXCEPTION 'Only an admin can approve or reject a booking'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER bookings_guard BEFORE UPDATE ON bookings
+  FOR EACH ROW EXECUTE FUNCTION bookings_guard();
+CREATE TRIGGER bookings_no_delete BEFORE DELETE ON bookings
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
 CREATE TRIGGER bookings_updated_at BEFORE UPDATE ON bookings
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 

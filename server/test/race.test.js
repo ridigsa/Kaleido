@@ -1,12 +1,13 @@
-// Race test: many requests at the same instant against one QR and one small
-// balance, checked against the HTTP responses and against the ledger.
+// Race test: many requests at the same instant against one QR, one small
+// balance and one room, checked against the HTTP responses and against the
+// database.
 //
 //   npm run test:race                  Postgres must be up (npm run db:up)
 //   RACE_ROUNDS=50 npm run test:race   more rounds, for more confidence
 //
 // It starts the real API (createApp) inside this process on a free local
-// port, creates its own payer and stall accounts (emails ending in
-// @race.kaleido.test), and fires real HTTP requests at it. Each scenario runs
+// port, creates its own accounts (emails ending in @race.kaleido.test) and
+// room, and fires real HTTP requests at it. Each scenario runs
 // RACE_ROUNDS times (default 5), because a race that is lost only now and
 // then is still a bug.
 //
@@ -23,7 +24,7 @@ import { signAccessToken } from '../src/auth/tokens.js';
 import { pool } from '../src/db.js';
 
 if (process.env.NODE_ENV === 'production') {
-  console.error('Refusing to run the race test while NODE_ENV=production: it writes test accounts and payments.');
+  console.error('Refusing to run the race test while NODE_ENV=production: it writes test accounts, payments and bookings.');
   process.exit(1);
 }
 
@@ -35,6 +36,9 @@ let baseUrl;
 let payer; // pays the single QR that everyone races for
 let lowPayer; // holds a small balance that 20 payments race for
 const stalls = []; // PARALLEL vendor accounts, one per concurrent request
+const clubs = []; // request the rooms
+let admin; // approves bookings
+let room; // the room every booking request competes for
 
 before(async () => {
   server = createApp().listen(0, '127.0.0.1');
@@ -48,6 +52,15 @@ before(async () => {
   for (let i = 1; i <= PARALLEL; i++) {
     stalls.push(await createUser('vendor', `Race Test Stall ${i} Owner`, `Race Stall ${i}`, passwordHash));
   }
+  for (let i = 1; i <= 2; i++) {
+    clubs.push(await createUser('club', `Race Test Club ${i} Lead`, `Race Club ${i}`, passwordHash));
+  }
+  admin = await createUser('admin', 'Race Test Admin', null, passwordHash);
+  const { rows } = await pool.query(
+    `INSERT INTO rooms (name, kind, capacity) VALUES ($1, 'auditorium', 500) RETURNING id`,
+    [`Race Test Room ${randomUUID().slice(0, 8)}`],
+  );
+  room = rows[0].id;
 });
 
 after(async () => {
@@ -148,6 +161,62 @@ describe(`${PARALLEL} parallel debits on a low balance`, () => {
   }
 });
 
+describe(`${PARALLEL} parallel approvals of bookings for one room`, () => {
+  const MINUTE = 60_000;
+  // Each round books a different day, starting a week from now, in the test's own room.
+  const dayStart = (round) => {
+    const d = new Date(Date.now() + (7 + round) * 24 * 60 * MINUTE);
+    d.setUTCHours(4, 0, 0, 0);
+    return d.getTime();
+  };
+  const at = (ms) => new Date(ms).toISOString();
+
+  for (let round = 1; round <= ROUNDS; round++) {
+    test(`round ${round}: ${PARALLEL} overlapping requests approved at once, exactly one is approved`, async (t) => {
+      // Request i runs from start + 5i minutes for two hours, so every pair overlaps.
+      const start = dayStart(round);
+      const ids = [];
+      for (let i = 0; i < PARALLEL; i++) {
+        const booking = await requestRoom(clubs[i % clubs.length], at(start + i * 5 * MINUTE), at(start + (120 + i * 5) * MINUTE));
+        ids.push(booking.id);
+      }
+
+      const results = await Promise.all(ids.map((id) => api(`/bookings/${id}/approve`, { token: admin.token, body: {} })));
+
+      assert.deepEqual(tally(results), { 200: 1, '409 booking_conflict': PARALLEL - 1 });
+      const winner = ids[results.findIndex((r) => r.status === 200)];
+      for (const r of results) {
+        if (r.status === 409) assert.equal(r.body.error.details.conflictsWith.id, winner, 'each refusal names the winner');
+      }
+
+      const { rows } = await pool.query(
+        'SELECT status, count(*)::int AS n FROM bookings WHERE id = ANY($1::uuid[]) GROUP BY status ORDER BY status',
+        [ids],
+      );
+      // Enum order: pending sorts before approved.
+      assert.deepEqual(rows, [{ status: 'pending', n: PARALLEL - 1 }, { status: 'approved', n: 1 }], 'one approved, the rest still pending');
+      assert.equal(await overlappingApprovedPairs(), 0, 'no two approved bookings overlap in the room');
+      t.diagnostic(`1 approved, ${PARALLEL - 1} refused by the exclusion constraint and left pending`);
+    });
+
+    test(`round ${round}: ${PARALLEL} back-to-back requests approved at once, all are approved`, async (t) => {
+      // Half-hour slots end to end: [s, s+30), [s+30, s+60), ... touch but never overlap.
+      const start = dayStart(round) + 10 * 60 * MINUTE;
+      const ids = [];
+      for (let i = 0; i < PARALLEL; i++) {
+        const booking = await requestRoom(clubs[i % clubs.length], at(start + i * 30 * MINUTE), at(start + (i + 1) * 30 * MINUTE));
+        ids.push(booking.id);
+      }
+
+      const results = await Promise.all(ids.map((id) => api(`/bookings/${id}/approve`, { token: admin.token, body: {} })));
+
+      assert.deepEqual(tally(results), { 200: PARALLEL });
+      assert.equal(await overlappingApprovedPairs(), 0, 'no two approved bookings overlap in the room');
+      t.diagnostic(`all ${PARALLEL} adjacent slots approved: the constraint blocks overlaps, not neighbours`);
+    });
+  }
+});
+
 // ---------------------------------------------------------------- helpers
 
 async function createUser(role, fullName, orgName, passwordHash) {
@@ -184,6 +253,25 @@ async function createQr(user, amountPaise) {
   return res.body;
 }
 
+async function requestRoom(club, startsAt, endsAt) {
+  const res = await api('/bookings', {
+    token: club.token,
+    body: { roomId: room, purpose: 'Race test event', startsAt, endsAt, expectedHeadcount: 100 },
+  });
+  assert.equal(res.status, 201, `booking request failed: ${JSON.stringify(res.body)}`);
+  return res.body;
+}
+
+async function overlappingApprovedPairs() {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS n
+       FROM bookings a JOIN bookings b ON a.room_id = b.room_id AND a.id < b.id
+      WHERE a.room_id = $1 AND a.status = 'approved' AND b.status = 'approved' AND a.slot && b.slot`,
+    [room],
+  );
+  return rows[0].n;
+}
+
 function redeem(stall, payload) {
   return api('/qr/redeem', { token: stall.token, body: { payload } });
 }
@@ -193,7 +281,7 @@ function redeem(stall, payload) {
 function tally(results) {
   const counts = {};
   for (const { status, body } of results) {
-    const key = status === 201 ? '201' : status === 200 && body.replayed ? '200 replayed' : `${status} ${body.error?.code}`;
+    const key = status === 200 && body.replayed ? '200 replayed' : status < 300 ? String(status) : `${status} ${body.error?.code}`;
     counts[key] = (counts[key] ?? 0) + 1;
   }
   return counts;

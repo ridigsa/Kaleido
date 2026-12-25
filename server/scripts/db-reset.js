@@ -18,7 +18,7 @@ try {
   await client.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
   console.log('Applying db/schema.sql...');
   await client.query(schema);
-  console.log('Seeding demo users:');
+  console.log('Seeding demo users and rooms:');
   await client.query('BEGIN');
   await seed(client);
   await client.query('COMMIT');

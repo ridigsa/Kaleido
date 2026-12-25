@@ -5,6 +5,7 @@ const CONSTRAINT_ERRORS = {
   wallet_no_overdraft: [409, 'insufficient_funds', 'Not enough balance in the wallet'],
   booking_no_overlap: [409, 'booking_conflict', 'The room is already booked for an overlapping time slot'],
   users_email_key: [409, 'email_taken', 'An account with that email already exists'],
+  rooms_name_key: [409, 'room_name_taken', 'A room with that name already exists'],
 };
 
 // Postgres SQLSTATE codes mapped to HTTP responses.

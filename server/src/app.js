@@ -7,6 +7,8 @@ import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { walletRouter } from './routes/wallet.js';
 import { qrRouter } from './routes/qr.js';
+import { roomsRouter } from './routes/rooms.js';
+import { bookingsRouter } from './routes/bookings.js';
 import { errorHandler, notFound } from './middleware/error.js';
 
 export function createApp() {
@@ -26,6 +28,8 @@ export function createApp() {
   app.use('/api/admin', adminRouter);
   app.use('/api/wallet', walletRouter);
   app.use('/api/qr', qrRouter);
+  app.use('/api/rooms', roomsRouter);
+  app.use('/api/bookings', bookingsRouter);
 
   app.use(notFound);
   app.use(errorHandler);

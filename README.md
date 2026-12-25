@@ -11,6 +11,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 1. Foundation | Database schema, JWT login, role-based access, seed data | Done |
 | 2. Wallet top-up | Mock payment top-up through the ledger, with idempotency keys | Done |
 | 3. QR payments | Signed, expiring, single-use QRs that vendors verify and redeem | Done |
+| 4. Rooms and bookings | Room search, booking requests, admin approval, no double booking | Done |
 
 ## Quick start
 
@@ -48,6 +49,8 @@ Every account uses the password set in `SEED_PASSWORD` in `server/.env` (default
 | Vendor / stall | `vendor@kaleido.test` |
 | Admin | `admin@kaleido.test` |
 
+The seed also creates six rooms to book: Main Auditorium (800), Open Air Theatre (1,500), Seminar Hall 1 (150), Seminar Hall 2 (120), Lecture Room 101 (60) and Computer Lab 2 (40).
+
 ## Scripts
 
 Run from the repository root.
@@ -57,7 +60,7 @@ Run from the repository root.
 | `npm run dev` | API with auto-reload and the Vite dev server, side by side |
 | `npm run db:up` / `db:down` | Start / stop the Postgres container |
 | `npm run db:reset` | Drop everything, re-apply the schema, re-seed (dev only) |
-| `npm run seed` | Create or reset the demo accounts (safe to re-run) |
+| `npm run seed` | Create or reset the demo accounts and rooms (safe to re-run) |
 | `npm run test:race` | Fire parallel redeems and payments at the API and check that none double-spends (see below) |
 | `npm run build` | Production build of the client into `client/dist` |
 
@@ -67,7 +70,7 @@ Run from the repository root.
 docker-compose.yml        Postgres 17 for local development
 server/
   db/schema.sql           The whole database: tables, constraints, triggers
-  scripts/seed.js         Demo users, one per role
+  scripts/seed.js         Demo users (one per role) and rooms
   scripts/db-reset.js     Drop, re-apply schema, re-seed
   test/race.test.js       Concurrency test: parallel redeems and debits
   src/
@@ -77,10 +80,11 @@ server/
     db.js                 Postgres pool and withTransaction helper
     auth/                 Password hashing, JWT, role/permission matrix
     middleware/           authenticate, requireRole, requirePermission, errors
-    routes/               auth (login, me, logout-all), admin, wallet (top-up), qr
-    services/             Business logic that spans tables (top-up, QR payments)
+    routes/               auth (login, me, logout-all), admin, wallet (top-up), qr, rooms, bookings
+    services/             Business logic that spans tables (top-up, QR payments, rooms, bookings)
     lib/ledger.js         Posts ledger legs in deadlock-safe order
     lib/qr.js             Signs and checks the text inside payment QRs
+    lib/validation.js     Shared input rules (date-times must carry a time zone)
 client/
   src/api.js              fetch wrapper that attaches the token
   src/auth.jsx            Auth context: login, logout, current user
@@ -100,6 +104,7 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Verify and redeem payment QRs at a stall | | | ✓ | |
 | View rooms and availability | ✓ | ✓ | ✓ | ✓ |
 | Request a room booking | | ✓ | | |
+| See and cancel bookings (clubs: their own; admins: all) | | ✓ | | ✓ |
 | Approve / reject bookings, manage rooms | | | | ✓ |
 | Manage guests, issue passes, scan check-ins | | ✓ | | ✓ |
 | Dashboard, users, audit log | | | | ✓ |
@@ -120,6 +125,16 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/qr/:id` | the QR's holder | Is my QR still active, used (and where) or expired? |
 | `POST` | `/api/qr/verify` | vendor | Check a scanned QR and see what it pays, without using it |
 | `POST` | `/api/qr/redeem` | vendor | Redeem a scanned QR: money moves and the QR is used up |
+| `GET` | `/api/rooms` | signed in | Rooms, smallest first. Add `startsAt` and `endsAt` to see which are free, and `minCapacity` to filter |
+| `GET` | `/api/rooms/:id/schedule` | signed in | A room's approved bookings (`from`, `to`; default the next 7 days) |
+| `POST` | `/api/rooms` | admin | Add a room |
+| `PATCH` | `/api/rooms/:id` | admin | Change a room, or close it with `isActive: false` |
+| `POST` | `/api/bookings` | club | Request a room (see below) |
+| `GET` | `/api/bookings` | club, admin | Bookings, filtered by `status`, `roomId`, `from`, `to`. Clubs see only their own |
+| `GET` | `/api/bookings/:id` | club, admin | One booking, with its review and cancellation |
+| `POST` | `/api/bookings/:id/approve` | admin | Approve a pending request (`{ note? }`) |
+| `POST` | `/api/bookings/:id/reject` | admin | Reject a pending request (`{ note }`, required) |
+| `POST` | `/api/bookings/:id/cancel` | club (own), admin | Withdraw a pending or approved booking before it starts (`{ reason? }`) |
 
 Send the token as `Authorization: Bearer <token>`.
 
@@ -215,6 +230,63 @@ The payer can poll `GET /api/qr/:id` to see when the QR has been paid.
 
 If two stalls scan the same QR at the same moment, the second update waits for the first and then matches nothing. If the payment fails, for example because the balance is too low, the claim rolls back with it.
 
+### Rooms and bookings
+
+A club asks for a room, an admin approves or rejects the request, and the database makes sure no two approved bookings overlap.
+
+**1. Club requests a room:**
+
+```http
+POST /api/bookings
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "roomId": "…",
+  "title": "Annual play rehearsal",
+  "purpose": "Full dress rehearsal with lights and sound",
+  "startsAt": "2027-02-14T16:00:00+05:30",
+  "endsAt": "2027-02-14T19:00:00+05:30",
+  "expectedHeadcount": 120,
+  "requirements": ["projector", "2 wireless mics", "40 extra chairs"]
+}
+```
+
+- **Times** are ISO 8601 and must include a time zone (`+05:30` or `Z`). A time without one is refused rather than guessed. The slot must be in the future and last from 15 minutes to 12 hours.
+- **Headcount** can't exceed the room's capacity.
+- **Requirements** are free text, one need per item, up to 20. Repeats are dropped, ignoring case.
+- **Title** is optional and defaults to the first line of `purpose`.
+
+The response is `201` with the booking in `pending`. If an approved booking already covers part of the slot, the request is refused at once with `409 slot_taken` and the booking in the way. Several clubs *can* have pending requests for the same slot: an admin picks one.
+
+**2. Admin approves or rejects it:** `POST /api/bookings/:id/approve`, or `/reject` with a reason the club will see.
+
+**3. Club (or admin) can cancel it** before it starts. Cancelling an approved booking frees the slot, so a competing request can then be approved.
+
+The status only moves forward: `pending` → `approved`, `rejected` or `cancelled`, and `approved` → `cancelled`. A database trigger enforces this, as well as: only an admin can approve or reject, and a booking's room, time and requester never change (a different slot is a new request).
+
+| Error | When |
+| --- | --- |
+| `409 slot_taken` | (request) An approved booking already covers part of this slot |
+| `409 booking_conflict` | (approve) Another approved booking holds part of this slot. `details.conflictsWith` says which |
+| `409 booking_not_pending` / `booking_not_cancellable` | It was already reviewed or cancelled |
+| `409 booking_started` | Too late to approve or cancel |
+| `409 room_inactive` | The room is closed for booking |
+| `422 over_capacity` / `booking_in_past` | Headcount above capacity, or a slot that has already begun |
+
+**How overlaps are prevented.** This constraint on the `bookings` table does it:
+
+```sql
+CONSTRAINT booking_no_overlap EXCLUDE USING gist (room_id WITH =, slot WITH &&)
+  WHERE (status = 'approved')
+```
+
+- **What it says:** no two rows may have the same `room_id` *and* overlapping `slot`s, counting only approved bookings.
+- **Why `btree_gist`:** a GiST index can answer "do these time ranges overlap" (`&&`). The `btree_gist` extension lets the same index also compare the plain `room_id` column (`=`).
+- **What `slot` is:** a generated `tstzrange(starts_at, ends_at, '[)')`. The range includes its start but not its end, so a booking ending at 12:00 and one starting at 12:00 don't overlap.
+- **When it applies:** the check runs when a row *becomes* approved, so pending requests are free to compete.
+- **Two admins at the same instant:** if they approve overlapping requests together, the second waits for the first to commit, then fails with `409 booking_conflict`.
+
 ## Race test
 
 `npm run test:race` checks that the money rules still hold when many requests arrive at once. Postgres must be running; the API does not need to be. The script starts the API inside its own process on a free port and sends real HTTP requests to it.
@@ -224,14 +296,17 @@ If two stalls scan the same QR at the same moment, the second update waits for t
 | One QR, many stalls | 20 different stalls redeem the same QR at the same moment | Exactly one `201` and 19 `409 qr_already_used`. One ledger transaction. The payer is debited once and only the winning stall is credited |
 | One QR, one stall | The same stall sends the same QR 20 times at once | Exactly one `201` and 19 `200` replays, all naming the same transaction. Money moves once |
 | Low balance | 20 payments of ₹10, each with its own QR, against a ₹50 balance | Exactly 5 succeed and 15 get `409 insufficient_funds`. The balance never goes below zero at any point, checked against `balance_after` on every ledger entry. The balance equals the ledger sum, and the refused QRs stay unused |
+| Overlapping bookings | 20 requests for one room, every pair overlapping, all approved at the same moment | Exactly one `200` and 19 `409 booking_conflict`, each naming the winner. The 19 stay pending, and no two approved bookings overlap |
+| Back-to-back bookings | 20 adjacent half-hour slots in the same room, all approved at the same moment | All 20 approved: the constraint blocks overlaps, not neighbours |
 
 Each scenario runs 5 rounds by default, because a race that is lost only sometimes is still a bug. For more rounds, set `RACE_ROUNDS`, for example `RACE_ROUNDS=50 npm run test:race`. Any unexpected response, such as a `500`, shows up in the failure diff.
 
 The test has been checked against deliberately broken code:
 - With the single-use check removed from both the code and the database, one QR was redeemed 4 times, and the test failed.
 - With the `wallet_no_overdraft` constraint dropped, all 20 payments went through against ₹50, and the test failed.
+- With the `booking_no_overlap` constraint dropped, all 20 overlapping requests were approved, and the test failed.
 
-The script creates its own accounts, with emails ending in `@race.kaleido.test`, in the database named by `DATABASE_URL`. `npm run db:reset` removes them. It refuses to run when `NODE_ENV=production`.
+The script creates its own accounts (emails ending in `@race.kaleido.test`) and room in the database named by `DATABASE_URL`. `npm run db:reset` removes them. It refuses to run when `NODE_ENV=production`.
 
 ## How the data stays correct
 
@@ -257,7 +332,9 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - A coupon is spent by a conditional update (`WHERE status = 'active'`), so even two valid QRs for one coupon can't both spend it. A redeemed or voided coupon can never become active again, and its value and code cannot be edited.
 
 **Bookings**
-- An exclusion constraint makes two *approved* bookings for the same room with overlapping times impossible, even if two admins approve at the same instant. Competing *pending* requests are allowed, so clubs can ask for the same slot and an admin picks one.
+- An exclusion constraint (`btree_gist`) makes two *approved* bookings for the same room with overlapping times impossible, even if two admins approve at the same instant. Competing *pending* requests are allowed, so clubs can ask for the same slot and an admin picks one.
+- Slots include their start but not their end, so back-to-back bookings are allowed.
+- A trigger keeps the status moving forward only, lets only admins approve or reject, and stops a booking's room, time or requester from being edited. Bookings can't be deleted.
 
 **Passes and check-ins**
 - One active pass per holder per event.

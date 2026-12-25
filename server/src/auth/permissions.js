@@ -11,6 +11,8 @@ export const PERMISSIONS = Object.freeze({
   'room:read':       ['student', 'club', 'vendor', 'admin'],
   'room:manage':     ['admin'],
   'booking:request': ['club'],
+  'booking:read':    ['club', 'admin'],     // clubs see their own, admins see all
+  'booking:cancel':  ['club', 'admin'],     // clubs cancel their own, admins any
   'booking:review':  ['admin'],
   'guest:manage':    ['club', 'admin'],
   'pass:issue':      ['club', 'admin'],
