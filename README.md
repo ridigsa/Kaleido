@@ -61,7 +61,9 @@ Run from the repository root.
 | `npm run db:up` / `db:down` | Start / stop the Postgres container |
 | `npm run db:reset` | Drop everything, re-apply the schema, re-seed (dev only) |
 | `npm run seed` | Create or reset the demo accounts and rooms (safe to re-run) |
-| `npm run test:race` | Fire parallel redeems and payments at the API and check that none double-spends (see below) |
+| `npm test` | Run every test below, one file after another |
+| `npm run test:race` | Fire parallel redeems, payments and approvals at the API and check that nothing is spent or booked twice (see below) |
+| `npm run test:overlap` | Two admins approve two overlapping bookings at the same moment; exactly one may win (see below) |
 | `npm run build` | Production build of the client into `client/dist` |
 
 ## Project layout
@@ -72,7 +74,9 @@ server/
   db/schema.sql           The whole database: tables, constraints, triggers
   scripts/seed.js         Demo users (one per role) and rooms
   scripts/db-reset.js     Drop, re-apply schema, re-seed
-  test/race.test.js       Concurrency test: parallel redeems and debits
+  test/race.test.js       Concurrency test: parallel redeems, debits and approvals
+  test/booking-overlap.test.js  Two admins approving overlapping bookings at once
+  test/support.js         Shared test setup: in-process API, test users and rooms
   src/
     index.js              Starts the HTTP server
     app.js                Express app: middleware and routes
@@ -285,11 +289,11 @@ CONSTRAINT booking_no_overlap EXCLUDE USING gist (room_id WITH =, slot WITH &&)
 - **Why `btree_gist`:** a GiST index can answer "do these time ranges overlap" (`&&`). The `btree_gist` extension lets the same index also compare the plain `room_id` column (`=`).
 - **What `slot` is:** a generated `tstzrange(starts_at, ends_at, '[)')`. The range includes its start but not its end, so a booking ending at 12:00 and one starting at 12:00 don't overlap.
 - **When it applies:** the check runs when a row *becomes* approved, so pending requests are free to compete.
-- **Two admins at the same instant:** if they approve overlapping requests together, the second waits for the first to commit, then fails with `409 booking_conflict`.
+- **Two admins at the same instant:** if they approve overlapping requests together, the second waits for the first to commit, then fails with `409 booking_conflict`. The API makes approvals for one room take turns on a lock on the room row. Without that lock, two approvals can each add their row to the constraint's index before either checks, wait for each other, and end in a Postgres deadlock that the loser sees as a `500`. The race test caught this. The lock only turns that `500` into a clean `409`: the constraint is still what forbids the overlap.
 
 ## Race test
 
-`npm run test:race` checks that the money rules still hold when many requests arrive at once. Postgres must be running; the API does not need to be. The script starts the API inside its own process on a free port and sends real HTTP requests to it.
+`npm run test:race` checks that the money and booking rules still hold when many requests arrive at once. Postgres must be running; the API does not need to be. The script starts the API inside its own process on a free port and sends real HTTP requests to it.
 
 | Scenario | What it fires | What it asserts |
 | --- | --- | --- |
@@ -307,6 +311,20 @@ The test has been checked against deliberately broken code:
 - With the `booking_no_overlap` constraint dropped, all 20 overlapping requests were approved, and the test failed.
 
 The script creates its own accounts (emails ending in `@race.kaleido.test`) and room in the database named by `DATABASE_URL`. `npm run db:reset` removes them. It refuses to run when `NODE_ENV=production`.
+
+## Overlap test
+
+`npm run test:overlap` covers the smallest version of the booking race: two clubs ask for the same room, one for 10:00 to 12:00 and one for 11:00 to 13:00, and two admins press Approve at the same moment. Like the race test, it needs Postgres but not a running API.
+
+| Part | What it does | What it asserts |
+| --- | --- | --- |
+| Through the API | Admin A approves the first request and admin B the second, both at once. Repeated for 10 rounds, each on a new day (`OVERLAP_ROUNDS` changes the count) | One `200` and one `409 booking_conflict` whose `details.conflictsWith` is the winner. The winner is approved and the other request is still pending |
+| Forced overlap, first commits | On two database connections, the first approval runs but does not commit. The second approval starts, and the test checks in `pg_stat_activity` that Postgres has made it wait on the first transaction. Then the first commits | The second approval fails with `23P01` from `booking_no_overlap` |
+| Forced overlap, first rolls back | The same, but the first approval is rolled back | The waiting approval now succeeds, so it really was waiting on the first one's outcome |
+
+Two HTTP requests sent together usually overlap in the database, but nothing guarantees it. The second and third parts make the overlap certain.
+
+With the `booking_no_overlap` constraint dropped, both admins got `200` in every round, so one room was booked twice from 11:00 to 12:00. The second approval never waited, and all 5 tests failed.
 
 ## How the data stays correct
 

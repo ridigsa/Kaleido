@@ -144,6 +144,21 @@ export async function getBooking({ user, id }) {
 export async function approveBooking({ admin, id, note, req }) {
   try {
     return await withTransaction(async (client) => {
+      // Approvals for one room take turns. Without this, two approvals can
+      // each add their row to the exclusion index before either one checks,
+      // each then waits for the other, and Postgres aborts one with "deadlock
+      // detected" instead of the constraint's clean 23P01. Holding the room
+      // row means the second approval starts after the first has committed,
+      // so its check finds the winner straight away. The constraint is still
+      // what forbids the overlap; this only makes the loser fail cleanly.
+      // NO KEY UPDATE does not block the KEY SHARE lock that a new booking
+      // request takes on the room through its foreign key.
+      await client.query(
+        `SELECT 1 FROM rooms r JOIN bookings b ON b.room_id = r.id
+          WHERE b.id = $1
+            FOR NO KEY UPDATE OF r`,
+        [id],
+      );
       const { rows } = await client.query(
         `UPDATE bookings b
             SET status = 'approved', reviewed_by = $2, reviewed_at = now(), review_note = $3

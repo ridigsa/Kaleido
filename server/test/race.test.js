@@ -16,23 +16,16 @@
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { hashPassword } from '../src/auth/passwords.js';
-import { signAccessToken } from '../src/auth/tokens.js';
-import { pool } from '../src/db.js';
+import { createRoom, createUser, pool, refuseProduction, startApi } from './support.js';
 
-if (process.env.NODE_ENV === 'production') {
-  console.error('Refusing to run the race test while NODE_ENV=production: it writes test accounts, payments and bookings.');
-  process.exit(1);
-}
+refuseProduction('the race test');
 
 const PARALLEL = 20;
 const ROUNDS = Number(process.env.RACE_ROUNDS ?? 5);
 
-let server;
-let baseUrl;
+let api; // real HTTP calls to the in-process API
+let closeApi;
 let payer; // pays the single QR that everyone races for
 let lowPayer; // holds a small balance that 20 payments race for
 const stalls = []; // PARALLEL vendor accounts, one per concurrent request
@@ -41,33 +34,20 @@ let admin; // approves bookings
 let room; // the room every booking request competes for
 
 before(async () => {
-  server = createApp().listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  baseUrl = `http://127.0.0.1:${server.address().port}/api`;
-
-  // Nobody knows this password; the test signs access tokens directly.
-  const passwordHash = await hashPassword(randomUUID());
-  payer = await createUser('student', 'Race Test Payer', null, passwordHash);
-  lowPayer = await createUser('student', 'Race Test Low Balance', null, passwordHash);
+  ({ api, close: closeApi } = await startApi());
+  payer = await createUser('student', 'Race Test Payer');
+  lowPayer = await createUser('student', 'Race Test Low Balance');
   for (let i = 1; i <= PARALLEL; i++) {
-    stalls.push(await createUser('vendor', `Race Test Stall ${i} Owner`, `Race Stall ${i}`, passwordHash));
+    stalls.push(await createUser('vendor', `Race Test Stall ${i} Owner`, `Race Stall ${i}`));
   }
   for (let i = 1; i <= 2; i++) {
-    clubs.push(await createUser('club', `Race Test Club ${i} Lead`, `Race Club ${i}`, passwordHash));
+    clubs.push(await createUser('club', `Race Test Club ${i} Lead`, `Race Club ${i}`));
   }
-  admin = await createUser('admin', 'Race Test Admin', null, passwordHash);
-  const { rows } = await pool.query(
-    `INSERT INTO rooms (name, kind, capacity) VALUES ($1, 'auditorium', 500) RETURNING id`,
-    [`Race Test Room ${randomUUID().slice(0, 8)}`],
-  );
-  room = rows[0].id;
+  admin = await createUser('admin', 'Race Test Admin');
+  room = await createRoom('Race Test Room');
 });
 
-after(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-  await pool.end();
-});
+after(() => closeApi());
 
 describe(`${PARALLEL} parallel redeems of the same QR`, () => {
   for (let round = 1; round <= ROUNDS; round++) {
@@ -218,25 +198,6 @@ describe(`${PARALLEL} parallel approvals of bookings for one room`, () => {
 });
 
 // ---------------------------------------------------------------- helpers
-
-async function createUser(role, fullName, orgName, passwordHash) {
-  const { rows } = await pool.query(
-    `INSERT INTO users (email, password_hash, full_name, role, org_name)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING id, role, token_version`,
-    [`${role}-${randomUUID()}@race.kaleido.test`, passwordHash, fullName, role, orgName],
-  );
-  return { id: rows[0].id, token: signAccessToken(rows[0]) };
-}
-
-async function api(path, { token, body, headers = {} }) {
-  const res = await fetch(baseUrl + path, {
-    method: body ? 'POST' : 'GET',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers },
-    body: body && JSON.stringify(body),
-  });
-  return { status: res.status, body: await res.json() };
-}
 
 async function topUp(user, amountPaise) {
   const res = await api('/wallet/topup', {
