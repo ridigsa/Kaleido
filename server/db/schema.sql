@@ -158,6 +158,12 @@ INSERT INTO wallets (system_code, allow_negative) VALUES
 -- and rolls back the whole transaction.
 --
 -- To avoid deadlocks, insert the legs of a transaction in wallet id order.
+--
+-- Every transaction carries an idempotency key. The client creates one per
+-- payment attempt and resends it on retry; the unique constraint means a
+-- retry after a dropped connection, or a double tap, can never post the
+-- same money twice. Keys are unique per initiating user, so one user
+-- cannot collide with (or probe) another user's keys.
 -- ---------------------------------------------------------------------
 
 CREATE TYPE ledger_kind AS ENUM (
@@ -172,12 +178,13 @@ CREATE TYPE ledger_kind AS ENUM (
 CREATE TABLE ledger_transactions (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   kind            ledger_kind NOT NULL,
-  idempotency_key text UNIQUE,  -- sent by the client; a retried request finds the original instead of paying twice
-  initiated_by    uuid REFERENCES users (id),
+  idempotency_key text NOT NULL CHECK (idempotency_key ~ '^[A-Za-z0-9_.:-]{8,100}$'),
+  initiated_by    uuid REFERENCES users (id),       -- NULL only for platform jobs
   reverses_txn_id uuid REFERENCES ledger_transactions (id),
   memo            text,
   metadata        jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ledger_idempotency_unique UNIQUE NULLS NOT DISTINCT (initiated_by, idempotency_key),
   CONSTRAINT ledger_refund_has_origin CHECK (kind <> 'refund' OR reverses_txn_id IS NOT NULL),
   CONSTRAINT ledger_adjustment_has_memo CHECK (kind <> 'adjustment' OR length(btrim(memo)) > 0)
 );

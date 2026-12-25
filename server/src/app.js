@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { query } from './db.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
+import { walletRouter } from './routes/wallet.js';
 import { errorHandler, notFound } from './middleware/error.js';
 
 export function createApp() {
@@ -22,6 +23,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/wallet', walletRouter);
 
   app.use(notFound);
   app.use(errorHandler);

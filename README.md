@@ -9,6 +9,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | Phase | What it covers | State |
 | --- | --- | --- |
 | 1. Foundation | Database schema, JWT login, role-based access, seed data | Done |
+| 2. Wallet top-up | Mock payment top-up through the ledger, with idempotency keys | Done |
 
 ## Quick start
 
@@ -73,7 +74,9 @@ server/
     db.js                 Postgres pool and withTransaction helper
     auth/                 Password hashing, JWT, role/permission matrix
     middleware/           authenticate, requireRole, requirePermission, errors
-    routes/               auth (login, me, logout-all), admin
+    routes/               auth (login, me, logout-all), admin, wallet (top-up)
+    services/             Business logic that spans tables (wallet top-up)
+    lib/ledger.js         Posts ledger legs in deadlock-safe order
 client/
   src/api.js              fetch wrapper that attaches the token
   src/auth.jsx            Auth context: login, logout, current user
@@ -107,8 +110,40 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/auth/me` | signed in | Current user and their permissions |
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
 | `GET` | `/api/admin/users` | admin | All users with wallet balances |
+| `POST` | `/api/wallet/topup` | student, club | Load money from the mock gateway (see below) |
 
 Send the token as `Authorization: Bearer <token>`.
+
+### Wallet top-up
+
+No real money moves. The "gateway" is a platform wallet (`MOCK_GATEWAY`) that is allowed to go negative, and every top-up always succeeds.
+
+```http
+POST /api/wallet/topup
+Authorization: Bearer <token>
+Idempotency-Key: 3f1c9a52-6a1e-4c55-9d2f-8f0f3b1f7e21
+Content-Type: application/json
+
+{ "amountPaise": 50000, "method": "upi" }
+```
+
+- `amountPaise`: whole paise, from 1,000 (₹10) to 500,000 (₹5,000) per top-up.
+- `method`: `upi` (default), `card` or `netbanking`. Recorded for display only.
+- `Idempotency-Key` is **required**: 8 to 100 characters of letters, digits, `_ . : -`. Generate a new UUID for each top-up the user starts, and send the same one again if you retry it.
+
+Response `201 Created`:
+
+```json
+{
+  "replayed": false,
+  "transaction": { "id": "…", "kind": "topup", "amountPaise": 50000, "method": "upi", "gatewayRef": "MOCK-4F2A9C01B7DE", "createdAt": "…" },
+  "balancePaise": 50000
+}
+```
+
+Sending a key this user has already used returns the **original** result with `200 OK`, `"replayed": true` and the header `Idempotent-Replayed: true`, and moves no money. Reusing a key for a different amount returns `422 idempotency_key_reused`.
+
+The ledger header, both ledger legs (gateway debit, wallet credit), the balance change and the audit row are written in one database transaction, so a failure at any step leaves nothing behind and the same key can be retried.
 
 ## How the data stays correct
 
@@ -118,7 +153,7 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - A wallet balance changes only when a row is inserted into `ledger_entries`. A trigger applies the amount to the wallet. A direct `UPDATE` of a balance is rejected.
 - Double-entry bookkeeping: every ledger transaction must have at least two legs that sum to zero, checked when the transaction commits.
 - `CHECK (balance >= 0)` on user wallets. The balance update locks the wallet row, so two payments racing for the same money run one after the other and the second is rejected (no double spend).
-- `ledger_transactions.idempotency_key` is unique, so a payment retried after a network drop cannot be charged twice.
+- Every ledger transaction must carry an idempotency key, unique per user (`UNIQUE (initiated_by, idempotency_key)`). A payment retried after a network drop, or a double tap, cannot post twice. When identical requests arrive together, the second waits on the unique index until the first commits, then returns the first one's result.
 - The ledger is append-only: `UPDATE`, `DELETE` and `TRUNCATE` are blocked by triggers.
 
 **Coupons**
