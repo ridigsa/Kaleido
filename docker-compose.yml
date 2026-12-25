@@ -1,0 +1,24 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: kaleido-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kaleido
+      POSTGRES_PASSWORD: kaleido
+      POSTGRES_DB: kaleido
+      TZ: Asia/Kolkata
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Applied once, when the volume is first created. Use `npm run db:reset` to re-apply.
+      - ./server/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kaleido -d kaleido"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

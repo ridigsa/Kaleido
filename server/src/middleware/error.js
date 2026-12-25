@@ -1,0 +1,56 @@
+import { HttpError } from '../lib/errors.js';
+
+// Constraint names from schema.sql that deserve a specific message.
+const CONSTRAINT_ERRORS = {
+  wallet_no_overdraft: [409, 'insufficient_funds', 'Not enough balance in the wallet'],
+  booking_no_overlap: [409, 'booking_conflict', 'The room is already booked for an overlapping time slot'],
+  users_email_key: [409, 'email_taken', 'An account with that email already exists'],
+};
+
+// Postgres SQLSTATE codes mapped to HTTP responses.
+const PG_ERRORS = {
+  '23505': [409, 'duplicate', 'That record already exists'],
+  '23P01': [409, 'conflict', 'That conflicts with an existing record'],
+  '23503': [409, 'missing_reference', 'A referenced record does not exist'],
+  '23514': [422, 'rule_violation', 'That breaks a data rule'],
+  '22P02': [400, 'bad_input', 'A value has the wrong format'],
+};
+
+function send(res, status, code, message, details) {
+  res.status(status).json({ error: { code, message, ...(details ? { details } : {}) } });
+}
+
+export function notFound(req, res) {
+  send(res, 404, 'not_found', `No route for ${req.method} ${req.originalUrl}`);
+}
+
+// eslint-disable-next-line no-unused-vars
+export function errorHandler(err, req, res, next) {
+  if (err instanceof HttpError) {
+    return send(res, err.status, err.code ?? 'error', err.message, err.details);
+  }
+
+  if (err.constraint && CONSTRAINT_ERRORS[err.constraint]) {
+    const [status, code, message] = CONSTRAINT_ERRORS[err.constraint];
+    return send(res, status, code, message);
+  }
+
+  // 23001 is raised by our own triggers (append-only tables, terminal
+  // coupon states). Their messages are written for people, so pass them on.
+  if (err.code === '23001') {
+    return send(res, 409, 'not_allowed', err.message);
+  }
+
+  if (err.code && PG_ERRORS[err.code]) {
+    const [status, code, message] = PG_ERRORS[err.code];
+    return send(res, status, code, message);
+  }
+
+  // Errors from body parsing (bad JSON, payload too large) carry a 4xx status.
+  if (err.status >= 400 && err.status < 500) {
+    return send(res, err.status, err.type ?? 'bad_request', err.expose ? err.message : 'Bad request');
+  }
+
+  console.error(`[${req.method} ${req.originalUrl}]`, err);
+  return send(res, 500, 'internal', 'Something went wrong on our side');
+}

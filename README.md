@@ -1,0 +1,144 @@
+# Kaleido
+
+One platform to run a campus fest. Rooms and auditoriums, wallets and coupons, guests and passes, venue check-ins and a live admin view, for students, clubs, vendors and admins.
+
+Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Node.js**.
+
+## Status
+
+| Phase | What it covers | State |
+| --- | --- | --- |
+| 1. Foundation | Database schema, JWT login, role-based access, seed data | Done |
+
+## Quick start
+
+Prerequisites: Node.js 22.9 or newer, npm, and Docker Desktop (for Postgres).
+
+```bash
+# 1. Install dependencies for the server and the client
+npm install
+
+# 2. Create the server config (then put a long random value in JWT_SECRET)
+cp server/.env.example server/.env
+
+# 3. Start Postgres. The schema is applied automatically the first time.
+npm run db:up
+
+# 4. Create the demo accounts
+npm run seed
+
+# 5. Run the API (http://localhost:4000) and the web app (http://localhost:5173)
+npm run dev
+```
+
+Open http://localhost:5173 and use one of the demo account buttons.
+
+To wipe the database and start clean at any time: `npm run db:reset` (drops all data, re-applies `schema.sql`, re-seeds).
+
+### Demo accounts
+
+Every account uses the password set in `SEED_PASSWORD` in `server/.env` (default `Kaleido@2026`).
+
+| Role | Email |
+| --- | --- |
+| Student / attendee | `student@kaleido.test` |
+| Club / organiser | `club@kaleido.test` |
+| Vendor / stall | `vendor@kaleido.test` |
+| Admin | `admin@kaleido.test` |
+
+## Scripts
+
+Run from the repository root.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | API with auto-reload and the Vite dev server, side by side |
+| `npm run db:up` / `db:down` | Start / stop the Postgres container |
+| `npm run db:reset` | Drop everything, re-apply the schema, re-seed (dev only) |
+| `npm run seed` | Create or reset the demo accounts (safe to re-run) |
+| `npm run build` | Production build of the client into `client/dist` |
+
+## Project layout
+
+```
+docker-compose.yml        Postgres 17 for local development
+server/
+  db/schema.sql           The whole database: tables, constraints, triggers
+  scripts/seed.js         Demo users, one per role
+  scripts/db-reset.js     Drop, re-apply schema, re-seed
+  src/
+    index.js              Starts the HTTP server
+    app.js                Express app: middleware and routes
+    config.js             Reads and checks environment variables
+    db.js                 Postgres pool and withTransaction helper
+    auth/                 Password hashing, JWT, role/permission matrix
+    middleware/           authenticate, requireRole, requirePermission, errors
+    routes/               auth (login, me, logout-all), admin
+client/
+  src/api.js              fetch wrapper that attaches the token
+  src/auth.jsx            Auth context: login, logout, current user
+  src/pages/              Login and Home
+```
+
+## Roles and permissions
+
+Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js).
+
+| Permission | Student | Club | Vendor | Admin |
+| --- | :-: | :-: | :-: | :-: |
+| Use wallet, see own history | ✓ | ✓ | ✓ | |
+| Top up wallet | ✓ | ✓ | | |
+| Buy coupons | ✓ | | | |
+| Redeem coupons at a stall | | | ✓ | |
+| View rooms and availability | ✓ | ✓ | ✓ | ✓ |
+| Request a room booking | | ✓ | | |
+| Approve / reject bookings, manage rooms | | | | ✓ |
+| Manage guests, issue passes, scan check-ins | | ✓ | | ✓ |
+| Dashboard, users, audit log | | | | ✓ |
+
+## API (so far)
+
+All responses are JSON. Errors look like `{ "error": { "code": "...", "message": "..." } }`.
+
+| Method | Path | Who | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | anyone | API and database are up |
+| `POST` | `/api/auth/login` | anyone | `{ email, password }` → `{ token, user, permissions }` |
+| `GET` | `/api/auth/me` | signed in | Current user and their permissions |
+| `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
+| `GET` | `/api/admin/users` | admin | All users with wallet balances |
+
+Send the token as `Authorization: Bearer <token>`.
+
+## How the data stays correct
+
+The rules that protect money and rooms are enforced inside PostgreSQL ([`server/db/schema.sql`](server/db/schema.sql)), so no bug in a route and no race between two requests can break them.
+
+**Wallets and the ledger**
+- A wallet balance changes only when a row is inserted into `ledger_entries`. A trigger applies the amount to the wallet. A direct `UPDATE` of a balance is rejected.
+- Double-entry bookkeeping: every ledger transaction must have at least two legs that sum to zero, checked when the transaction commits.
+- `CHECK (balance >= 0)` on user wallets. The balance update locks the wallet row, so two payments racing for the same money run one after the other and the second is rejected (no double spend).
+- `ledger_transactions.idempotency_key` is unique, so a payment retried after a network drop cannot be charged twice.
+- The ledger is append-only: `UPDATE`, `DELETE` and `TRUNCATE` are blocked by triggers.
+
+**Coupons**
+- Each coupon has a random `qr_nonce`. The QR will carry a server-signed HMAC of the coupon id and nonce, so a forged or edited QR is rejected before the database is queried.
+- Redemption is a conditional update (`WHERE status = 'active'`), so only one of two simultaneous scans can succeed. A redeemed or voided coupon can never become active again, and its value and code cannot be edited.
+
+**Bookings**
+- An exclusion constraint makes two *approved* bookings for the same room with overlapping times impossible, even if two admins approve at the same instant. Competing *pending* requests are allowed, so clubs can ask for the same slot and an admin picks one.
+
+**Passes and check-ins**
+- One active pass per holder per event.
+- Each scan carries a `client_scan_id` created on the scanning device, so scans queued offline and replayed later are not counted twice. The check-in log is append-only.
+
+**Accounts and sessions**
+- Passwords are hashed with scrypt on Node's worker thread pool, so a burst of logins doesn't block other requests.
+- JWTs are HS256 with the algorithm pinned, plus issuer and audience checks. The user's role is read from the database on every request, not trusted from the token.
+- `token_version` revokes every outstanding token for a user at once (`/api/auth/logout-all`). Deactivating a user locks them out on their next request.
+- Failed logins are rate-limited per IP *and* email, so one shared campus IP doesn't lock everyone out. An unknown email takes as long to reject as a wrong password.
+- Sign-ins, failed sign-ins and session revocations are written to an append-only `audit_log`, which later phases extend to bookings, payments and check-ins.
+
+## Database tables
+
+`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `rooms`, `bookings`, `guests`, `passes`, `check_ins`, `audit_log`. Money is always stored as integer paise (₹1 = 100 paise).
