@@ -58,6 +58,7 @@ Run from the repository root.
 | `npm run db:up` / `db:down` | Start / stop the Postgres container |
 | `npm run db:reset` | Drop everything, re-apply the schema, re-seed (dev only) |
 | `npm run seed` | Create or reset the demo accounts (safe to re-run) |
+| `npm run test:race` | Fire parallel redeems and payments at the API and check that none double-spends (see below) |
 | `npm run build` | Production build of the client into `client/dist` |
 
 ## Project layout
@@ -68,6 +69,7 @@ server/
   db/schema.sql           The whole database: tables, constraints, triggers
   scripts/seed.js         Demo users, one per role
   scripts/db-reset.js     Drop, re-apply schema, re-seed
+  test/race.test.js       Concurrency test: parallel redeems and debits
   src/
     index.js              Starts the HTTP server
     app.js                Express app: middleware and routes
@@ -212,6 +214,24 @@ The payer can poll `GET /api/qr/:id` to see when the QR has been paid.
 4. Writes the audit row.
 
 If two stalls scan the same QR at the same moment, the second update waits for the first and then matches nothing. If the payment fails, for example because the balance is too low, the claim rolls back with it.
+
+## Race test
+
+`npm run test:race` checks that the money rules still hold when many requests arrive at once. Postgres must be running; the API does not need to be. The script starts the API inside its own process on a free port and sends real HTTP requests to it.
+
+| Scenario | What it fires | What it asserts |
+| --- | --- | --- |
+| One QR, many stalls | 20 different stalls redeem the same QR at the same moment | Exactly one `201` and 19 `409 qr_already_used`. One ledger transaction. The payer is debited once and only the winning stall is credited |
+| One QR, one stall | The same stall sends the same QR 20 times at once | Exactly one `201` and 19 `200` replays, all naming the same transaction. Money moves once |
+| Low balance | 20 payments of ₹10, each with its own QR, against a ₹50 balance | Exactly 5 succeed and 15 get `409 insufficient_funds`. The balance never goes below zero at any point, checked against `balance_after` on every ledger entry. The balance equals the ledger sum, and the refused QRs stay unused |
+
+Each scenario runs 5 rounds by default, because a race that is lost only sometimes is still a bug. For more rounds, set `RACE_ROUNDS`, for example `RACE_ROUNDS=50 npm run test:race`. Any unexpected response, such as a `500`, shows up in the failure diff.
+
+The test has been checked against deliberately broken code:
+- With the single-use check removed from both the code and the database, one QR was redeemed 4 times, and the test failed.
+- With the `wallet_no_overdraft` constraint dropped, all 20 payments went through against ₹50, and the test failed.
+
+The script creates its own accounts, with emails ending in `@race.kaleido.test`, in the database named by `DATABASE_URL`. `npm run db:reset` removes them. It refuses to run when `NODE_ENV=production`.
 
 ## How the data stays correct
 
