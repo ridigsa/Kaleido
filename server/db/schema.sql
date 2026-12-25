@@ -13,6 +13,7 @@
 --       - the ledger, check-ins and audit log are append-only
 --       - two approved bookings can never overlap in the same room
 --       - a redeemed or voided coupon can never become spendable again
+--       - a payment QR is redeemed at most once, and never after it expires
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS citext;      -- case-insensitive emails
@@ -277,11 +278,10 @@ CREATE TRIGGER ledger_entries_no_truncate BEFORE TRUNCATE ON ledger_entries
 -- ---------------------------------------------------------------------
 -- Coupons
 --
--- A prepaid, single-use voucher bought from the wallet. The QR shown to the
--- vendor carries the coupon id and an HMAC over (id, qr_nonce) signed by the
--- server, so a forged or edited QR fails verification before the database
--- is even asked. Redemption is a conditional UPDATE ... WHERE status =
--- 'active', so only one of two simultaneous scans can win.
+-- A prepaid, single-use voucher bought from the wallet. To spend one, the
+-- holder shows a short-lived QR (see qr_tokens below) at the stall.
+-- Redemption is a conditional UPDATE ... WHERE status = 'active', so even
+-- two valid QRs for the same coupon, scanned at once, cannot both spend it.
 -- ---------------------------------------------------------------------
 
 CREATE TYPE coupon_status AS ENUM ('active', 'redeemed', 'void');
@@ -294,7 +294,6 @@ CREATE TABLE coupons (
   vendor_id       uuid REFERENCES users (id),           -- NULL = valid at any stall
   label           text,                                 -- e.g. 'Food court Rs 100'
   status          coupon_status NOT NULL DEFAULT 'active',
-  qr_nonce        text NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''),  -- rotate to kill leaked screenshots
   purchase_txn_id uuid NOT NULL UNIQUE REFERENCES ledger_transactions (id),
   redeem_txn_id   uuid UNIQUE REFERENCES ledger_transactions (id),
   redeemed_by     uuid REFERENCES users (id),           -- the vendor who scanned it
@@ -333,6 +332,96 @@ CREATE TRIGGER coupons_no_delete BEFORE DELETE ON coupons
   FOR EACH ROW EXECUTE FUNCTION reject_mutation();
 CREATE TRIGGER coupons_updated_at BEFORE UPDATE ON coupons
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+
+-- ---------------------------------------------------------------------
+-- QR tokens (scan to pay)
+--
+-- The holder asks the server for a QR to show at a stall. Each QR is one
+-- row here and pays for one thing, once, within a short window:
+--   wallet_payment  amount_paise from the holder's wallet to the vendor
+--   coupon          one of the holder's coupons, to the vendor
+--
+-- The QR text is KLD1.<nonce>.<expiry>.<signature>. The server signs it
+-- with a key the database never sees and stores only sha256(nonce), so
+-- neither a forged QR nor a copy of this table can be turned into a payment.
+--
+-- Redemption claims the row with one conditional UPDATE (used_at IS NULL
+-- AND expires_at > now()) inside the same database transaction that posts
+-- the ledger entries. If two stalls scan the same QR at once, the second
+-- UPDATE waits for the first and then matches nothing. If the payment fails
+-- (not enough balance), the claim rolls back with it and the QR stays usable.
+-- ---------------------------------------------------------------------
+
+CREATE TYPE qr_kind AS ENUM ('wallet_payment', 'coupon');
+
+CREATE TABLE qr_tokens (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind          qr_kind NOT NULL,
+  holder_id     uuid NOT NULL REFERENCES users (id),
+  amount_paise  bigint NOT NULL CHECK (amount_paise > 0),  -- coupon QRs copy the coupon value
+  coupon_id     uuid REFERENCES coupons (id),
+  vendor_id     uuid REFERENCES users (id),                -- NULL = any stall may redeem
+  nonce_hash    bytea NOT NULL UNIQUE CHECK (octet_length(nonce_hash) = 32),
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  expires_at    timestamptz NOT NULL,
+  used_at       timestamptz,
+  used_by       uuid REFERENCES users (id),                -- the vendor who redeemed it
+  -- Checked at COMMIT, so the claim can name the ledger transaction that the
+  -- same database transaction inserts right after it.
+  redeem_txn_id uuid UNIQUE REFERENCES ledger_transactions (id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT qr_kind_matches_target CHECK ((kind = 'coupon') = (coupon_id IS NOT NULL)),
+  CONSTRAINT qr_short_lived CHECK (expires_at > created_at AND expires_at <= created_at + interval '15 minutes'),
+  CONSTRAINT qr_use_recorded CHECK (
+    (used_at IS NULL AND used_by IS NULL AND redeem_txn_id IS NULL)
+    OR (used_at IS NOT NULL AND used_by IS NOT NULL AND redeem_txn_id IS NOT NULL)
+  )
+);
+
+CREATE INDEX qr_tokens_holder_idx ON qr_tokens (holder_id, created_at DESC);
+CREATE INDEX qr_tokens_used_by_idx ON qr_tokens (used_by, used_at DESC) WHERE used_by IS NOT NULL;
+
+-- The only change a token may ever see is being marked used, once, before
+-- it expires, by a vendor (the one it was made for, if any).
+CREATE FUNCTION qr_tokens_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.used_at IS NOT NULL THEN
+    RAISE EXCEPTION 'This QR has already been used'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF (NEW.kind, NEW.holder_id, NEW.amount_paise, NEW.coupon_id, NEW.vendor_id,
+      NEW.nonce_hash, NEW.created_at, NEW.expires_at)
+     IS DISTINCT FROM
+     (OLD.kind, OLD.holder_id, OLD.amount_paise, OLD.coupon_id, OLD.vendor_id,
+      OLD.nonce_hash, OLD.created_at, OLD.expires_at) THEN
+    RAISE EXCEPTION 'A QR can only be marked used, never edited'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  IF NEW.used_at IS NOT NULL THEN
+    IF NEW.used_at >= OLD.expires_at THEN
+      RAISE EXCEPTION 'This QR has expired'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF OLD.vendor_id IS NOT NULL AND NEW.used_by IS DISTINCT FROM OLD.vendor_id THEN
+      RAISE EXCEPTION 'This QR can only be redeemed at the stall it was made for'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM users WHERE id = NEW.used_by AND role = 'vendor') THEN
+      RAISE EXCEPTION 'Only a vendor can redeem a QR'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER qr_tokens_guard BEFORE UPDATE ON qr_tokens
+  FOR EACH ROW EXECUTE FUNCTION qr_tokens_guard();
+CREATE TRIGGER qr_tokens_no_delete BEFORE DELETE ON qr_tokens
+  FOR EACH ROW EXECUTE FUNCTION reject_mutation();
+CREATE TRIGGER qr_tokens_no_truncate BEFORE TRUNCATE ON qr_tokens
+  FOR EACH STATEMENT EXECUTE FUNCTION reject_mutation();
 
 
 -- ---------------------------------------------------------------------

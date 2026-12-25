@@ -6,7 +6,8 @@ export const PERMISSIONS = Object.freeze({
   'wallet:use':      ['student', 'club', 'vendor'],
   'wallet:topup':    ['student', 'club'],
   'coupon:buy':      ['student'],
-  'coupon:redeem':   ['vendor'],
+  'qr:create':       ['student', 'club'],   // show a QR to pay from wallet or with a coupon
+  'qr:redeem':       ['vendor'],            // scan, verify and redeem that QR at a stall
   'room:read':       ['student', 'club', 'vendor', 'admin'],
   'room:manage':     ['admin'],
   'booking:request': ['club'],

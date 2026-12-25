@@ -10,6 +10,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | --- | --- | --- |
 | 1. Foundation | Database schema, JWT login, role-based access, seed data | Done |
 | 2. Wallet top-up | Mock payment top-up through the ledger, with idempotency keys | Done |
+| 3. QR payments | Signed, expiring, single-use QRs that vendors verify and redeem | Done |
 
 ## Quick start
 
@@ -74,9 +75,10 @@ server/
     db.js                 Postgres pool and withTransaction helper
     auth/                 Password hashing, JWT, role/permission matrix
     middleware/           authenticate, requireRole, requirePermission, errors
-    routes/               auth (login, me, logout-all), admin, wallet (top-up)
-    services/             Business logic that spans tables (wallet top-up)
+    routes/               auth (login, me, logout-all), admin, wallet (top-up), qr
+    services/             Business logic that spans tables (top-up, QR payments)
     lib/ledger.js         Posts ledger legs in deadlock-safe order
+    lib/qr.js             Signs and checks the text inside payment QRs
 client/
   src/api.js              fetch wrapper that attaches the token
   src/auth.jsx            Auth context: login, logout, current user
@@ -92,7 +94,8 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Use wallet, see own history | ✓ | ✓ | ✓ | |
 | Top up wallet | ✓ | ✓ | | |
 | Buy coupons | ✓ | | | |
-| Redeem coupons at a stall | | | ✓ | |
+| Show a QR to pay (from the wallet or with a coupon) | ✓ | ✓ | | |
+| Verify and redeem payment QRs at a stall | | | ✓ | |
 | View rooms and availability | ✓ | ✓ | ✓ | ✓ |
 | Request a room booking | | ✓ | | |
 | Approve / reject bookings, manage rooms | | | | ✓ |
@@ -111,6 +114,10 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
 | `GET` | `/api/admin/users` | admin | All users with wallet balances |
 | `POST` | `/api/wallet/topup` | student, club | Load money from the mock gateway (see below) |
+| `POST` | `/api/qr` | student, club | Create a single-use payment QR (see below) |
+| `GET` | `/api/qr/:id` | the QR's holder | Is my QR still active, used (and where) or expired? |
+| `POST` | `/api/qr/verify` | vendor | Check a scanned QR and see what it pays, without using it |
+| `POST` | `/api/qr/redeem` | vendor | Redeem a scanned QR: money moves and the QR is used up |
 
 Send the token as `Authorization: Bearer <token>`.
 
@@ -145,6 +152,67 @@ Sending a key this user has already used returns the **original** result with `2
 
 The ledger header, both ledger legs (gateway debit, wallet credit), the balance change and the audit row are written in one database transaction, so a failure at any step leaves nothing behind and the same key can be retried.
 
+### QR payments
+
+The payer's phone shows a QR. The stall scans it, checks what it pays, then redeems it. Each QR pays for one thing, once, and expires after `QR_TTL_SECONDS` (default 120).
+
+**1. Payer creates a QR** (student or club):
+
+```http
+POST /api/qr
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{ "kind": "wallet_payment", "amountPaise": 12000 }
+```
+
+- `kind: "wallet_payment"` pays `amountPaise` (₹1 to ₹5,000) from the wallet. It is refused up front if the balance can't cover it.
+- `kind: "coupon"` with `couponId` spends one of the payer's active coupons, for its full value.
+- `vendorId` (optional) means only that stall can redeem the QR. A coupon bought for one stall always gives a QR bound to that stall.
+
+Response `201 Created`. Draw `payload` as the QR image on the client.
+
+```json
+{
+  "id": "…", "kind": "wallet_payment", "amountPaise": 12000, "coupon": null, "vendorId": null,
+  "createdAt": "…", "expiresAt": "…", "ttlSeconds": 120,
+  "payload": "KLD1.q8Zr0bXJ2mVn4kT1sYc7aw.1798227346.Xb1…43 chars…"
+}
+```
+
+**2. Stall verifies it** (vendor): `POST /api/qr/verify` with `{ "payload": "KLD1…" }` returns the amount, the payer's name and the coupon (if any). Nothing is used up.
+
+**3. Stall redeems it** (vendor): `POST /api/qr/redeem` with the same body. It returns `201` with the ledger transaction id and the stall's new balance. If the same stall sends it again (for example after losing the response), it gets the original result with `200`, `"replayed": true` and `Idempotent-Replayed: true`, and no money moves.
+
+The payer can poll `GET /api/qr/:id` to see when the QR has been paid.
+
+| Error | When |
+| --- | --- |
+| `400 qr_invalid` | Not a Kaleido QR: forged, edited, truncated, signed with another key, or never issued |
+| `409 qr_already_used` | Someone already redeemed it |
+| `410 qr_expired` | Past its expiry |
+| `403 qr_wrong_vendor` | It was made for a different stall |
+| `409 insufficient_funds` / `wallet_frozen` / `holder_inactive` | The payer can't pay right now. The QR is **not** used up and still works once fixed |
+| `409 coupon_not_active` | The coupon was already spent (for example through another QR), voided or expired |
+
+**What is inside the QR:** `KLD1.<nonce>.<expiry>.<signature>`, about 80 characters.
+- The nonce is 16 random bytes.
+- The expiry is in unix seconds.
+- The signature is HMAC-SHA256 over the rest, with `QR_SECRET`. In development, when `QR_SECRET` is unset, a separate key is derived from `JWT_SECRET`.
+- The database stores only `sha256(nonce)`. Neither a forged QR nor a copy of the `qr_tokens` table can produce a payable QR.
+- Expiry and single use are decided by the database, on its own clock.
+
+**How redemption is atomic:** one database transaction does all of the following:
+
+1. Claims the QR with a single conditional update: `UPDATE qr_tokens SET used_at = now() … WHERE nonce_hash = $1 AND used_at IS NULL AND expires_at > now()`, which also checks the stall and that the payer is active.
+2. Writes the ledger transaction. For a coupon it also flips the coupon to `redeemed`.
+3. Posts both legs:
+   - wallet payment: payer → stall;
+   - coupon: `COUPON_FLOAT` → stall.
+4. Writes the audit row.
+
+If two stalls scan the same QR at the same moment, the second update waits for the first and then matches nothing. If the payment fails, for example because the balance is too low, the claim rolls back with it.
+
 ## How the data stays correct
 
 The rules that protect money and rooms are enforced inside PostgreSQL ([`server/db/schema.sql`](server/db/schema.sql)), so no bug in a route and no race between two requests can break them.
@@ -156,9 +224,17 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - Every ledger transaction must carry an idempotency key, unique per user (`UNIQUE (initiated_by, idempotency_key)`). A payment retried after a network drop, or a double tap, cannot post twice. When identical requests arrive together, the second waits on the unique index until the first commits, then returns the first one's result.
 - The ledger is append-only: `UPDATE`, `DELETE` and `TRUNCATE` are blocked by triggers.
 
-**Coupons**
-- Each coupon has a random `qr_nonce`. The QR will carry a server-signed HMAC of the coupon id and nonce, so a forged or edited QR is rejected before the database is queried.
-- Redemption is a conditional update (`WHERE status = 'active'`), so only one of two simultaneous scans can succeed. A redeemed or voided coupon can never become active again, and its value and code cannot be edited.
+**Payment QRs and coupons**
+- A QR is checked against its HMAC signature before the database is asked anything. The signing key never reaches the database, which stores only a hash of each QR's nonce.
+- Redeeming marks the QR used in the same transaction that moves the money. Either both happen or neither does, and two simultaneous scans cannot both succeed.
+- Triggers on `qr_tokens` enforce the following, whatever code runs against the table:
+  - a used QR can never be unused;
+  - its amount, holder and expiry can't be edited;
+  - it can't be marked used after expiry, by a non-vendor, or by a stall other than the one it was made for;
+  - rows can't be deleted.
+- A QR can live at most 15 minutes (`CHECK` constraint).
+- Every redemption, and every rejected one (forged, reused, expired, unpaid), is written to the audit log. The audit log never contains the QR text.
+- A coupon is spent by a conditional update (`WHERE status = 'active'`), so even two valid QRs for one coupon can't both spend it. A redeemed or voided coupon can never become active again, and its value and code cannot be edited.
 
 **Bookings**
 - An exclusion constraint makes two *approved* bookings for the same room with overlapping times impossible, even if two admins approve at the same instant. Competing *pending* requests are allowed, so clubs can ask for the same slot and an admin picks one.
@@ -176,4 +252,4 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 
 ## Database tables
 
-`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `rooms`, `bookings`, `guests`, `passes`, `check_ins`, `audit_log`. Money is always stored as integer paise (₹1 = 100 paise).
+`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `qr_tokens`, `rooms`, `bookings`, `guests`, `passes`, `check_ins`, `audit_log`. Money is always stored as integer paise (₹1 = 100 paise).
