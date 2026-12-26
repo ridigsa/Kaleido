@@ -70,6 +70,7 @@ Run from the repository root.
 
 ```
 docker-compose.yml        Postgres 17 for local development
+docs/psql-booking-demo.md Walkthrough: watch the overlap rule work by hand in psql
 server/
   db/schema.sql           The whole database: tables, constraints, triggers
   scripts/seed.js         Demo users (one per role) and rooms
@@ -290,6 +291,8 @@ CONSTRAINT booking_no_overlap EXCLUDE USING gist (room_id WITH =, slot WITH &&)
 - **What `slot` is:** a generated `tstzrange(starts_at, ends_at, '[)')`. The range includes its start but not its end, so a booking ending at 12:00 and one starting at 12:00 don't overlap.
 - **When it applies:** the check runs when a row *becomes* approved, so pending requests are free to compete.
 - **Two admins at the same instant:** if they approve overlapping requests together, the second waits for the first to commit, then fails with `409 booking_conflict`. The API makes approvals for one room take turns on a lock on the room row. Without that lock, two approvals can each add their row to the constraint's index before either checks, wait for each other, and end in a Postgres deadlock that the loser sees as a `500`. The race test caught this. The lock only turns that `500` into a clean `409`: the constraint is still what forbids the overlap.
+
+To watch the constraint work by hand, follow the [psql walkthrough](docs/psql-booking-demo.md). It inserts overlapping requests straight into the database and shows which ones Postgres refuses, and why.
 
 ## Race test
 
