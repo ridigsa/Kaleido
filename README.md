@@ -352,7 +352,7 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 **Bookings**
 - An exclusion constraint (`btree_gist`) makes two *approved* bookings for the same room with overlapping times impossible, even if two admins approve at the same instant. Competing *pending* requests are allowed, so clubs can ask for the same slot and an admin picks one.
 - Slots include their start but not their end, so back-to-back bookings are allowed.
-- A trigger keeps the status moving forward only, lets only admins approve or reject, and stops a booking's room, time or requester from being edited. Bookings can't be deleted.
+- A trigger makes every new booking start as a pending request with no review recorded, so even a hand-written `INSERT` can't create an approved booking. It then keeps the status moving forward only, lets only admins approve or reject, and stops a booking's room, time or requester from being edited. Bookings can't be deleted.
 
 **Passes and check-ins**
 - One active pass per holder per event.

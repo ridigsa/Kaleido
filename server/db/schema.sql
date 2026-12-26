@@ -12,6 +12,7 @@
 --       - a user wallet can never go below zero (no double spend)
 --       - the ledger, check-ins and audit log are append-only
 --       - two approved bookings can never overlap in the same room
+--       - a booking is approved only by an admin reviewing a pending request
 --       - a redeemed or voided coupon can never become spendable again
 --       - a payment QR is redeemed at most once, and never after it expires
 -- =====================================================================
@@ -493,12 +494,24 @@ CREATE INDEX bookings_room_slot_idx ON bookings USING gist (room_id, slot);
 CREATE INDEX bookings_status_idx ON bookings (status, starts_at);
 CREATE INDEX bookings_requested_by_idx ON bookings (requested_by, created_at DESC);
 
--- Status moves only forward: pending -> approved | rejected | cancelled,
+-- Every booking starts as a pending request with no review or cancellation
+-- recorded, so the only way to an approved booking is an admin's review.
+-- Status then moves only forward: pending -> approved | rejected | cancelled,
 -- approved -> cancelled. Only an admin can approve or reject. The room, the
 -- time and the requester never change; a different slot is a new request.
 CREATE FUNCTION bookings_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending'
+       OR num_nonnulls(NEW.reviewed_by, NEW.reviewed_at, NEW.review_note,
+                       NEW.cancelled_by, NEW.cancelled_at, NEW.cancel_reason) > 0 THEN
+      RAISE EXCEPTION 'A new booking must start as a pending request; an admin approves or rejects it afterwards'
+        USING ERRCODE = 'restrict_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF (NEW.room_id, NEW.requested_by, NEW.starts_at, NEW.ends_at)
      IS DISTINCT FROM (OLD.room_id, OLD.requested_by, OLD.starts_at, OLD.ends_at) THEN
     RAISE EXCEPTION 'A booking''s room, time and requester cannot be changed; make a new request'
@@ -523,7 +536,7 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER bookings_guard BEFORE UPDATE ON bookings
+CREATE TRIGGER bookings_guard BEFORE INSERT OR UPDATE ON bookings
   FOR EACH ROW EXECUTE FUNCTION bookings_guard();
 CREATE TRIGGER bookings_no_delete BEFORE DELETE ON bookings
   FOR EACH ROW EXECUTE FUNCTION reject_mutation();
