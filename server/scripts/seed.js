@@ -1,4 +1,4 @@
-// Creates one demo account per role and a set of bookable rooms. Safe to
+// Creates one demo account per role and the campus rooms. Safe to
 // run again: existing accounts and rooms are reset to the values below.
 import pg from 'pg';
 import { pathToFileURL } from 'node:url';
@@ -11,13 +11,37 @@ export const DEMO_USERS = [
   { email: 'admin@kaleido.test', fullName: 'Fest Admin', role: 'admin', orgName: null },
 ];
 
-export const DEMO_ROOMS = [
-  { name: 'Main Auditorium', building: 'Academic Block A', kind: 'auditorium', capacity: 800, amenities: ['stage', 'sound', 'projector', 'ac'] },
-  { name: 'Open Air Theatre', building: 'Central Lawns', kind: 'open_air', capacity: 1500, amenities: ['stage', 'sound', 'lights'] },
-  { name: 'Seminar Hall 1', building: 'Academic Block B', kind: 'seminar_hall', capacity: 150, amenities: ['projector', 'sound', 'ac'] },
-  { name: 'Seminar Hall 2', building: 'Academic Block B', kind: 'seminar_hall', capacity: 120, amenities: ['projector', 'ac'] },
-  { name: 'Lecture Room 101', building: 'Lecture Hall Complex', kind: 'classroom', capacity: 60, amenities: ['projector', 'whiteboard'] },
-  { name: 'Computer Lab 2', building: 'Academic Block C', kind: 'lab', capacity: 40, amenities: ['computers', 'projector', 'ac'] },
+// F101, F102 ... F109
+const numbered = (block, from, to) =>
+  Array.from({ length: to - from + 1 }, (_, i) => `${block}${from + i}`);
+
+const CLASSROOMS = [
+  ...numbered('F', 101, 109),
+  ...numbered('F', 201, 208),
+  ...numbered('G', 101, 109),
+  ...numbered('G', 201, 209),
+  ...numbered('I', 111, 114),
+  ...numbered('I', 210, 213),
+  'J114', 'J115', 'J119', 'J120', 'J121',
+  'J211', 'J214', 'J217', 'J218', 'J219', 'J220',
+];
+
+// The campus rooms clubs can book. Capacities are placeholders by type
+// until the real numbers are known; an admin can correct any room with
+// PATCH /api/rooms/:id.
+export const CAMPUS_ROOMS = [
+  ...CLASSROOMS.map((name) => ({ name, kind: 'classroom', capacity: 60 })),
+  { name: 'Auditorium', kind: 'auditorium', capacity: 800 },
+  { name: 'Auditorium Foyer', kind: 'other', capacity: 200 },
+  { name: 'OAT', kind: 'open_air', capacity: 1500 },
+  { name: 'OAT Stage', kind: 'open_air', capacity: 500 },
+  { name: 'Library Lawns Stage', kind: 'open_air', capacity: 500 },
+  { name: 'Music Room', kind: 'other', capacity: 40 },
+  { name: 'Art Room', kind: 'other', capacity: 40 },
+  { name: 'ELAS Room', kind: 'other', capacity: 40 },
+  { name: 'Photog Room', kind: 'other', capacity: 40 },
+  { name: 'Dramatics Room', kind: 'other', capacity: 40 },
+  { name: 'Dance Room', kind: 'other', capacity: 40 },
 ];
 
 export async function seed(client) {
@@ -37,7 +61,7 @@ export async function seed(client) {
     );
     console.log(`  ${user.role.padEnd(8)} ${user.email}`);
   }
-  for (const room of DEMO_ROOMS) {
+  for (const room of CAMPUS_ROOMS) {
     await client.query(
       `INSERT INTO rooms (name, building, kind, capacity, amenities)
        VALUES ($1, $2, $3, $4, $5)
@@ -47,10 +71,10 @@ export async function seed(client) {
              capacity  = EXCLUDED.capacity,
              amenities = EXCLUDED.amenities,
              is_active = true`,
-      [room.name, room.building, room.kind, room.capacity, room.amenities],
+      [room.name, room.building ?? null, room.kind, room.capacity, room.amenities ?? []],
     );
   }
-  console.log(`  ${DEMO_ROOMS.length} rooms`);
+  console.log(`  ${CAMPUS_ROOMS.length} rooms`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

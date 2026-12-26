@@ -78,7 +78,7 @@ Look up a seeded room, club and admin, then try to insert a booking that is alre
 ```sql
 SET timezone = 'Asia/Kolkata';
 
-SELECT id AS room  FROM rooms WHERE name  = 'Seminar Hall 1'     \gset
+SELECT id AS room  FROM rooms WHERE name  = 'Auditorium'         \gset
 SELECT id AS club  FROM users WHERE email = 'club@kaleido.test'  \gset
 SELECT id AS admin FROM users WHERE email = 'admin@kaleido.test' \gset
 
@@ -101,7 +101,7 @@ The `bookings_guard` trigger checks every new row. A booking must be inserted as
 
 This block uses the variables from step 2. If you opened a new psql session, run the three `\gset` lines from step 2 again first.
 
-Three requests for Seminar Hall 1 on the same day:
+Three requests for the Auditorium on the same day:
 
 - **A**: 10:00–12:00
 - **B**: 11:00–13:00, which overlaps A by one hour

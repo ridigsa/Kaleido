@@ -49,7 +49,18 @@ Every account uses the password set in `SEED_PASSWORD` in `server/.env` (default
 | Vendor / stall | `vendor@kaleido.test` |
 | Admin | `admin@kaleido.test` |
 
-The seed also creates six rooms to book: Main Auditorium (800), Open Air Theatre (1,500), Seminar Hall 1 (150), Seminar Hall 2 (120), Lecture Room 101 (60) and Computer Lab 2 (40).
+The seed also creates the 65 campus rooms that can be booked:
+
+| Rooms | Kind | Capacity |
+| --- | --- | --- |
+| F101–F109, F201–F208, G101–G109, G201–G209, I111–I114, I210–I213, J114, J115, J119–J121, J211, J214, J217–J220 | classroom | 60 |
+| Auditorium | auditorium | 800 |
+| Auditorium Foyer | other | 200 |
+| OAT | open air | 1,500 |
+| OAT Stage, Library Lawns Stage | open air | 500 |
+| Music Room, Art Room, ELAS Room, Photog Room, Dramatics Room, Dance Room | other | 40 |
+
+The capacities are placeholders by type until the real numbers are known. An admin can correct any room with `PATCH /api/rooms/:id`.
 
 ## Scripts
 
@@ -73,7 +84,7 @@ docker-compose.yml        Postgres 17 for local development
 docs/psql-booking-demo.md Walkthrough: watch the overlap rule work by hand in psql
 server/
   db/schema.sql           The whole database: tables, constraints, triggers
-  scripts/seed.js         Demo users (one per role) and rooms
+  scripts/seed.js         Demo users (one per role) and the campus rooms
   scripts/db-reset.js     Drop, re-apply schema, re-seed
   test/race.test.js       Concurrency test: parallel redeems, debits and approvals
   test/booking-overlap.test.js  Two admins approving overlapping bookings at once
