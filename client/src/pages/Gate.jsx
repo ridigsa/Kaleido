@@ -44,14 +44,16 @@ export default function Gate() {
   const [cameraOn, setCameraOn] = useState(false);
   const [result, setResult] = useState(null);
   const lastScan = useRef({ token: null, at: 0 });
+  const codeInput = useRef(null);
+  const scanHeading = useRef(null);
 
   const checkIn = useMutation({
     mutationFn: ({ token, code }) =>
       token
         ? api('/check-ins', { method: 'POST', body: { token, gate: gate.trim() } })
         : api('/check-ins/by-code', { method: 'POST', body: { code, gate: gate.trim() } }),
-    onSuccess: (admission) => setResult({ admitted: true, admission }),
-    onError: (error) => setResult({ admitted: false, error }),
+    onSuccess: (admission, { code }) => setResult({ admitted: true, admission, typed: Boolean(code) }),
+    onError: (error, { code }) => setResult({ admitted: false, error, typed: Boolean(code) }),
   });
 
   function gateReady() {
@@ -74,8 +76,11 @@ export default function Gate() {
     checkIn.mutate({ token });
   }
 
+  // Focus goes back to where the last pass came from. After a scan that is the
+  // scanner, not the code box, which would open a phone's keyboard over the camera.
   function nextPerson() {
     lastScan.current.at = Date.now();
+    (result?.typed ? codeInput : scanHeading).current?.focus();
     setResult(null);
     checkIn.reset();
   }
@@ -97,7 +102,9 @@ export default function Gate() {
       {result && <ResultCard result={result} onNext={nextPerson} />}
 
       <section className="card form-stack" aria-labelledby="scan-heading">
-        <h2 id="scan-heading">Scan a pass</h2>
+        <h2 id="scan-heading" ref={scanHeading} tabIndex={-1}>
+          Scan a pass
+        </h2>
         {cameraOn ? (
           <>
             <CameraScanner paused={Boolean(result) || checkIn.isPending || !gate.trim()} onToken={onToken} />
@@ -115,6 +122,7 @@ export default function Gate() {
           </div>
         )}
         <CodeForm
+          inputRef={codeInput}
           busy={checkIn.isPending}
           onCode={(code) => {
             if (!gateReady()) return false;
@@ -169,13 +177,14 @@ function ResultCard({ result, onNext }) {
   );
 }
 
-function CodeForm({ busy, onCode }) {
+function CodeForm({ inputRef, busy, onCode }) {
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(codeSchema), defaultValues: { code: '' } });
+  const { ref: registerRef, ...codeField } = register('code');
 
   return (
     <form
@@ -193,7 +202,11 @@ function CodeForm({ busy, onCode }) {
         spellCheck={false}
         placeholder="3F9A2-7C41B"
         error={errors.code}
-        {...register('code')}
+        {...codeField}
+        ref={(element) => {
+          registerRef(element);
+          inputRef.current = element;
+        }}
       />
       <button className="primary" type="submit" disabled={busy}>
         Check in

@@ -305,7 +305,7 @@ th[scope='row'] { font-weight: 600; color: var(--text); text-transform: none; le
 /* White text on both: 5.0:1 on the green, 6.5:1 on the red (AA needs 4.5:1). */
 .gate-result.admitted { background: #15803d; }
 .gate-result.refused { background: #b91c1c; }
-.gate-result .trace, .gate-result .trace code { color: #fff; opacity: 0.85; }
+.gate-result .trace, .gate-result .trace code { color: #fff; }
 .gate-verdict { font-size: 1.9rem; font-weight: 800; line-height: 1.1; }
 .gate-name { font-size: 1.35rem; font-weight: 700; }
 .gate-next { margin-top: 0.6rem; padding: 0.75rem 1.4rem; font-size: 1.05rem; font-weight: 700; background: #fff; color: var(--text); border-color: #fff; }

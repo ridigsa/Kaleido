@@ -54,7 +54,7 @@ async function typeCode(user, code) {
 }
 
 describe('gate', () => {
-  it('admits by typed code with a large green result, then readies for the next person', async () => {
+  it('admits by typed code with a large green result, then readies the code box for the next person', async () => {
     const { calls, user } = await openGate({ 'POST /api/check-ins/by-code': () => admission });
 
     await typeCode(user, '3f9a27c41b');
@@ -69,6 +69,7 @@ describe('gate', () => {
     expect(next).toHaveFocus();
     await user.click(next);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Or type the code under the QR')).toHaveFocus();
   });
 
   it.each([
@@ -116,6 +117,8 @@ describe('gate', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'Next person' }));
+    // Back to the scanner, not the code box: that would open a phone's keyboard over the camera.
+    expect(screen.getByRole('heading', { name: 'Scan a pass' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Show the pass to the camera' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(posts(calls)).toHaveLength(1);
