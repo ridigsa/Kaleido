@@ -1,4 +1,5 @@
-export const ROLES = Object.freeze(['student', 'club', 'vendor', 'admin']);
+// 'club' covers both clubs and departments (users.org_type says which).
+export const ROLES = Object.freeze(['student', 'visitor', 'club', 'vendor', 'admin']);
 
 // Who may do what, in one place. Routes ask for a permission (or a role),
 // so changing policy never means hunting through route files.

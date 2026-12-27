@@ -6,5 +6,7 @@ export function publicUser(row) {
     fullName: row.full_name,
     role: row.role,
     orgName: row.org_name ?? null,
+    orgType: row.org_type ?? null,
+    mustChangePassword: row.must_change_password ?? false,
   };
 }

@@ -11,3 +11,60 @@ Each prompt given to the AI coding assistant during development, with a one-line
 **Prompt:** Approve plan
 
 **Work:** Moved `schema.sql` to `db/migrations/0001_initial.sql`, added a migration runner (`npm run db:migrate`) with checksums, per-file transactions and an advisory lock, rebuilt `db:reset` on it, removed the Docker schema mount, added 9 migration tests and updated the docs.
+
+**Prompt:** Follow the project rules file, including plan first. Implement guest management as a new `guests` module.
+
+> Requirements:
+> - Guest or performer registration by club or admin: name, type (guest, performer, speaker), contact details (mock, no real personal data), assigned event and slot.
+> - Invitation flow: invitation record with status (invited, accepted, declined, expired). Sending is mocked and written to a table plus the audit log. Do not send real email. Guests accept or decline through a tokenised link.
+> - Digital pass issuance on acceptance. The pass QR payload is a signed token (HMAC, with pass id, version, expiry and nonce). Passes can be revoked or reissued, and reissuing invalidates the old token.
+> - Check-in endpoint for gate staff (admin and club roles only). It verifies the signature, checks the pass is active and not revoked, and writes the check-in row atomically. The same pass cannot be checked in twice for the same event and day. Enforce this with a unique constraint, and map the violation to a clear "already checked in at <time> by <gate>" ConflictError. Also add a manual lookup fallback by pass code.
+> - Schedule and logistics: events with venue, start and end, arrival instructions, parking or transport notes, point of contact. Guests can view their own schedule. Organisers can edit it, and edits are audit-logged.
+> - Footfall: each check-in is queryable by event and by hour for the dashboard later.
+>
+> Tests must cover: forged token, expired token, revoked token, reissued pass (the old one is rejected), double check-in under 20 parallel requests (exactly one succeeds), a guest reading another guest's pass (403 or 404), and a wrong-role check-in.
+> Report the schema changes as migrations, update docs/ARCHITECTURE.md, and end with the manual verification steps.
+
+**Work:** Explored the existing guest, pass and check-in tables (an unused sketch in 0001) and the auth, error and QR code to reuse, then posted a plan for the guests module. No code changed; waiting for approval.
+
+**Prompt:** is point 19 that guests/ students get invitations to events and workshops? if so i dont want them to have to accept or reject an invitation to a speech/ event/ worshop. I want the app to have one page view of all the events scrollable and searchable by name or club/ departement that is hosting it and date(upcoming ascending and descending). When the individual clicks on the view for the event with a smaller view of the poster, the timing and the registration cost. more details pop up with a new page about the cost of registration, the poster for the event, the timing of theevent and a paragraph about the event that the club/department gets to upload . On this page with these details students can register for the event. I want the clubs and departments to be able to choose if they want a digital pass issued to the attendees if theyre students. If theyre visiting for the fest they will mandatorily have a digital pass if theyve registered )(for paid and unpaid events of the fest) for the event. To point 22 remove parking and transport notes and arrival instructions. I want this to be just a paragraph of whatever details the club puts out. Since fests are 3 or 4 days i want students and visitors to be able to see their schedule of events theyve registered to in the order of the timing.the footfall shouldnt be visible to anybody excpet for the admin and the club/ department organiser PORs.
+
+> Answers to the follow-up questions:
+> - Performers: performers speakers and chief guests are not going to sign up on the platform. The invitation and negotiations will be done outside of the platform. There is no registration for the platform for anybody at all. When visitors for the fest pay and register for entry to the fest their they will be added to the database, assume that they will be added to the db under visitors and theyre signed up to the platform with their email anf a password.
+> - Visitors: they sign up with their email and a password theyve recieved earlier from another student body that handles visitors.When this is deployed only verified users in the visitors list can sign up with a defualt password and their email id theyve submitted to the other body.
+> - Payment: Shown only, not collected
+> - Departments: Organiser like a club
+
+**Work:** Answered that the invitation flow was meant for performers and speakers, asked four follow-up questions, and revised the plan into an `events` module: event listing and detail with posters, student and visitor registration, passes, check-in and footfall. No code changed; waiting for approval.
+
+**Prompt:** Not yet
+
+**Work:** Held the events plan without writing code and asked which parts should change.
+
+**Prompt:** "change your password at first login" step as the very next task. yes add this to the plan. Enforce a registration limit. and show a warning to the club when the room reaches 95% capacity so that the department/club can try to shift the event to a bigger room. Allow them to edit the venue details. Allow departments and clubs to create slots for their events and show the slots in the registration and cost page so that visitors and students can register slot wiese. no rules on same user registering to different slots. No restriction on students registering to two events in the same time slot either. make updations to ai_log.md
+
+**Work:** Revised the plan into three parts: (A) first-login password change, done first; (B) the events backend with organiser-created slots, registration per slot limited to the room's capacity (enforced in the database), a 95% full warning for organisers, and venue changes; (C) the pages, as a later task. No limits on one person registering for several slots or for events at the same time. No code changed; waiting for approval.
+
+**Prompt:** have you made the changes to ai_log.md?
+
+**Work:** Confirmed that every prompt so far, including the plan changes and the answers to the follow-up questions, is logged in AI_LOG.md, and showed the latest entries.
+
+**Prompt:** show me the revised plan no
+
+**Work:** Showed the full revised plan again (Part A password change, Part B events backend, Part C pages). No code changed.
+
+**Prompt:** (replying to two risks in the plan)
+
+> Room double-booking: two events, or an event and a room booking, can still end up in the same room at the same time. Moving to a bigger room doesn't check whether it's free.
+
+while making updation to the venue the club/dept/vendor has to again request booking to the bigger room and cancel the smaller room to the admin.
+
+> Footfall gaps: footfall counts only people with passes. If student passes are off, only visitors are counted.
+
+if student passes are off then the footfall is the number of students whove registered to the event. registration does not enforce a pass generation if the event is free but if it is paid there is mandatory pass generaton for students. If the event is free or the club doesnt want pass/ qr generation then the student just has to click on the register button and that will register the student and this registration will count in the footfalll. Registrations dont need approvals as long as the room capacity is not filled.
+
+**Work:** Revised the plan so every event slot sits inside an approved room booking held by the host (a venue change means booking the new room, moving the slots, then cancelling the old booking), students on paid events always get a pass, and footfall counts check-ins for pass holders plus registrations without a pass. No code changed; waiting for approval.
+
+**Prompt:** Approve plan
+
+**Work:** Part A done: migration 0002 adds the visitor role, club or department organisers and a must-change-password flag; the API blocks flagged accounts until `POST /api/auth/change-password` succeeds, which revokes older tokens; demo visitor and department accounts seeded; 7 tests added. Part B (the events backend) is next.

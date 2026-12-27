@@ -8,8 +8,27 @@ import { PERMISSIONS, ROLES, roleHasPermission } from '../auth/permissions.js';
  * req.user. The role is read from the database, not trusted from the token,
  * so deactivating a user, changing their role or bumping token_version
  * takes effect on their very next request.
+ *
+ * A user who still has to replace a password someone else chose for them
+ * (must_change_password) is refused here, on every route but the few that
+ * use authenticateBeforePasswordChange.
  */
 export async function authenticate(req, res, next) {
+  const user = await loadSignedInUser(req);
+  if (user.must_change_password) {
+    throw new HttpError(403, 'Choose a new password before you continue', { code: 'password_change_required' });
+  }
+  req.user = user;
+  next();
+}
+
+/** Like authenticate, but also lets in a user who must still change their password. */
+export async function authenticateBeforePasswordChange(req, res, next) {
+  req.user = await loadSignedInUser(req);
+  next();
+}
+
+async function loadSignedInUser(req) {
   const [scheme, token] = (req.get('authorization') ?? '').split(' ');
   if (scheme !== 'Bearer' || !token) {
     throw new HttpError(401, 'Sign in to continue', { code: 'unauthenticated' });
@@ -23,7 +42,7 @@ export async function authenticate(req, res, next) {
   }
 
   const { rows } = await query(
-    `SELECT id, email, full_name, role, org_name, is_active, token_version
+    `SELECT id, email, full_name, role, org_name, org_type, is_active, token_version, must_change_password
        FROM users WHERE id = $1`,
     [claims.sub],
   );
@@ -31,9 +50,7 @@ export async function authenticate(req, res, next) {
   if (!user || !user.is_active || user.token_version !== claims.tv) {
     throw new HttpError(401, 'Your session is no longer valid', { code: 'session_revoked' });
   }
-
-  req.user = user;
-  next();
+  return user;
 }
 
 /** Allows the request only if req.user has one of the given roles. Use after authenticate. */

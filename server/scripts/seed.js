@@ -4,11 +4,21 @@ import pg from 'pg';
 import { pathToFileURL } from 'node:url';
 import { hashPassword } from '../src/auth/passwords.js';
 
+// The demo visitor starts the way real visitors will: with a password chosen
+// by someone else, which must be changed at first sign-in.
 export const DEMO_USERS = [
-  { email: 'student@kaleido.test', fullName: 'Demo Student', role: 'student', orgName: null },
-  { email: 'club@kaleido.test', fullName: 'Dramatics Club Lead', role: 'club', orgName: 'Dramatics Club' },
+  { email: 'student@kaleido.test', fullName: 'Demo Student', role: 'student' },
+  { email: 'visitor@kaleido.test', fullName: 'Demo Visitor', role: 'visitor', mustChangePassword: true },
+  { email: 'club@kaleido.test', fullName: 'Dramatics Club Lead', role: 'club', orgName: 'Dramatics Club', orgType: 'club' },
+  {
+    email: 'department@kaleido.test',
+    fullName: 'CSE Department Coordinator',
+    role: 'club',
+    orgName: 'Department of Computer Science',
+    orgType: 'department',
+  },
   { email: 'vendor@kaleido.test', fullName: 'Chai Corner Owner', role: 'vendor', orgName: 'Chai Corner Stall' },
-  { email: 'admin@kaleido.test', fullName: 'Fest Admin', role: 'admin', orgName: null },
+  { email: 'admin@kaleido.test', fullName: 'Fest Admin', role: 'admin' },
 ];
 
 // F101, F102 ... F109
@@ -49,15 +59,25 @@ export async function seed(client) {
   for (const user of DEMO_USERS) {
     const passwordHash = await hashPassword(password);
     await client.query(
-      `INSERT INTO users (email, password_hash, full_name, role, org_name)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO users (email, password_hash, full_name, role, org_name, org_type, must_change_password)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (email) DO UPDATE
-         SET password_hash = EXCLUDED.password_hash,
-             full_name     = EXCLUDED.full_name,
-             role          = EXCLUDED.role,
-             org_name      = EXCLUDED.org_name,
-             is_active     = true`,
-      [user.email, passwordHash, user.fullName, user.role, user.orgName],
+         SET password_hash        = EXCLUDED.password_hash,
+             full_name            = EXCLUDED.full_name,
+             role                 = EXCLUDED.role,
+             org_name             = EXCLUDED.org_name,
+             org_type             = EXCLUDED.org_type,
+             must_change_password = EXCLUDED.must_change_password,
+             is_active            = true`,
+      [
+        user.email,
+        passwordHash,
+        user.fullName,
+        user.role,
+        user.orgName ?? null,
+        user.orgType ?? null,
+        user.mustChangePassword ?? false,
+      ],
     );
     console.log(`  ${user.role.padEnd(8)} ${user.email}`);
   }

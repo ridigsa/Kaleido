@@ -29,13 +29,13 @@ export async function startApi() {
   await once(server, 'listening');
   const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
 
-  async function api(path, { token, body, headers = {} } = {}) {
+  async function api(path, { token, body, method = body ? 'POST' : 'GET', headers = {} } = {}) {
     const res = await fetch(baseUrl + path, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers },
       body: body && JSON.stringify(body),
     });
-    return { status: res.status, body: await res.json() };
+    return { status: res.status, body: res.status === 204 ? null : await res.json() };
   }
 
   async function close() {
@@ -51,16 +51,30 @@ export async function startApi() {
 // access tokens directly instead of logging in.
 let passwordHash;
 
-/** Inserts a user with the given role and returns { id, token }. */
-export async function createUser(role, fullName, orgName = null) {
+/**
+ * Inserts a user with the given role and returns { id, email, token }. Clubs
+ * default to org_type club. Pass options.password to sign in with it later,
+ * and options.mustChangePassword to start the account with that flag on.
+ */
+export async function createUser(role, fullName, orgName = null, options = {}) {
+  const { orgType = role === 'club' ? 'club' : null, mustChangePassword = false, password } = options;
   passwordHash ??= hashPassword(randomUUID());
+  const email = `${role}-${randomUUID()}@race.kaleido.test`;
   const { rows } = await pool.query(
-    `INSERT INTO users (email, password_hash, full_name, role, org_name)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO users (email, password_hash, full_name, role, org_name, org_type, must_change_password)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING id, role, token_version`,
-    [`${role}-${randomUUID()}@race.kaleido.test`, await passwordHash, fullName, role, orgName],
+    [
+      email,
+      password === undefined ? await passwordHash : await hashPassword(password),
+      fullName,
+      role,
+      orgName,
+      orgType,
+      mustChangePassword,
+    ],
   );
-  return { id: rows[0].id, token: signAccessToken(rows[0]) };
+  return { id: rows[0].id, email, token: signAccessToken(rows[0]) };
 }
 
 /** Inserts a room with a unique name and returns its id. */

@@ -1,6 +1,6 @@
 # Kaleido
 
-One platform to run a campus fest. Rooms and auditoriums, wallets and coupons, guests and passes, venue check-ins and a live admin view, for students, clubs, vendors and admins.
+One platform to run a campus fest. Rooms and auditoriums, wallets and coupons, guests and passes, venue check-ins and a live admin view, for students, visitors, clubs and departments, vendors and admins.
 
 Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Node.js**.
 
@@ -12,6 +12,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 2. Wallet top-up | Mock payment top-up through the ledger, with idempotency keys | Done |
 | 3. QR payments | Signed, expiring, single-use QRs that vendors verify and redeem | Done |
 | 4. Rooms and bookings | Room search, booking requests, admin approval, no double booking | Done |
+| 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
 
 ## Quick start
 
@@ -46,9 +47,13 @@ Every account uses the password set in `SEED_PASSWORD` in `server/.env` (default
 | Role | Email |
 | --- | --- |
 | Student / attendee | `student@kaleido.test` |
-| Club / organiser | `club@kaleido.test` |
+| Visitor (must change the password at first sign-in) | `visitor@kaleido.test` |
+| Club / organiser (Dramatics Club) | `club@kaleido.test` |
+| Department / organiser (Department of Computer Science) | `department@kaleido.test` |
 | Vendor / stall | `vendor@kaleido.test` |
 | Admin | `admin@kaleido.test` |
+
+Visitors are people from outside who paid for fest entry. Another student body registers them and hands out their first password, so the platform has no sign-up page. Each visitor account starts with `must_change_password` on, and the API refuses everything except `/api/auth/me`, `/api/auth/change-password` and `/api/auth/logout-all` until a new password is chosen. Running `npm run seed` again resets the demo visitor to that state.
 
 The seed also creates the 65 campus rooms that can be booked:
 
@@ -74,7 +79,7 @@ Run from the repository root.
 | `npm run db:migrate` | Apply any migrations not yet applied (see "Changing the database") |
 | `npm run db:reset` | Drop everything, re-apply every migration, re-seed (dev only) |
 | `npm run seed` | Create or reset the demo accounts and rooms (safe to re-run) |
-| `npm test` | Run every test below, one file after another |
+| `npm test` | Run every test below, plus the migration and first-login password tests, one file after another |
 | `npm run test:race` | Fire parallel redeems, payments and approvals at the API and check that nothing is spent or booked twice (see below) |
 | `npm run test:overlap` | Two admins approve two overlapping bookings at the same moment; exactly one may win (see below) |
 | `npm run build` | Production build of the client into `client/dist` |
@@ -113,21 +118,23 @@ client/
 
 ## Roles and permissions
 
-Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js).
+Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is.
 
-| Permission | Student | Club | Vendor | Admin |
-| --- | :-: | :-: | :-: | :-: |
-| Use wallet, see own history | ✓ | ✓ | ✓ | |
-| Top up wallet | ✓ | ✓ | | |
-| Buy coupons | ✓ | | | |
-| Show a QR to pay (from the wallet or with a coupon) | ✓ | ✓ | | |
-| Verify and redeem payment QRs at a stall | | | ✓ | |
-| View rooms and availability | ✓ | ✓ | ✓ | ✓ |
-| Request a room booking | | ✓ | | |
-| See and cancel bookings (clubs: their own; admins: all) | | ✓ | | ✓ |
-| Approve / reject bookings, manage rooms | | | | ✓ |
-| Manage guests, issue passes, scan check-ins | | ✓ | | ✓ |
-| Dashboard, users, audit log | | | | ✓ |
+| Permission | Student | Visitor | Club | Vendor | Admin |
+| --- | :-: | :-: | :-: | :-: | :-: |
+| Use wallet, see own history | ✓ | | ✓ | ✓ | |
+| Top up wallet | ✓ | | ✓ | | |
+| Buy coupons | ✓ | | | | |
+| Show a QR to pay (from the wallet or with a coupon) | ✓ | | ✓ | | |
+| Verify and redeem payment QRs at a stall | | | | ✓ | |
+| View rooms and availability | ✓ | | ✓ | ✓ | ✓ |
+| Request a room booking | | | ✓ | | |
+| See and cancel bookings (clubs: their own; admins: all) | | | ✓ | | ✓ |
+| Approve / reject bookings, manage rooms | | | | | ✓ |
+| Manage guests, issue passes, scan check-ins | | | ✓ | | ✓ |
+| Dashboard, users, audit log | | | | | ✓ |
+
+Visitors can only sign in and change their password for now. The events phase gives them event browsing, registration and passes.
 
 ## API (so far)
 
@@ -137,7 +144,8 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | --- | --- | --- | --- |
 | `GET` | `/api/health` | anyone | API and database are up |
 | `POST` | `/api/auth/login` | anyone | `{ email, password }` → `{ token, user, permissions }` |
-| `GET` | `/api/auth/me` | signed in | Current user and their permissions |
+| `GET` | `/api/auth/me` | signed in | Current user (including `mustChangePassword`) and their permissions |
+| `POST` | `/api/auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ token, user, permissions }`. Signs out every other device |
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
 | `GET` | `/api/admin/users` | admin | All users with wallet balances |
 | `POST` | `/api/wallet/topup` | student, club | Load money from the mock gateway (see below) |
@@ -381,13 +389,20 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - JWTs are HS256 with the algorithm pinned, plus issuer and audience checks. The user's role is read from the database on every request, not trusted from the token.
 - `token_version` revokes every outstanding token for a user at once (`/api/auth/logout-all`). Deactivating a user locks them out on their next request.
 - Failed logins are rate-limited per IP *and* email, so one shared campus IP doesn't lock everyone out. An unknown email takes as long to reject as a wrong password.
-- Sign-ins, failed sign-ins and session revocations are written to an append-only `audit_log`, which later phases extend to bookings, payments and check-ins.
+- An account with `must_change_password` on (every new visitor) gets `403 password_change_required` from every route except `/me`, `/change-password` and `/logout-all`. The flag is checked on each request against the database, so it can't be skipped by keeping an old token.
+- `POST /api/auth/change-password` needs the current password. The new one must be at least 10 characters and different from the current one. A successful change clears the flag and bumps `token_version`, so every token issued before it stops working, and the response carries a fresh token for this device. Wrong current passwords are rate-limited per account (5 per 15 minutes).
+- Sign-ins, failed sign-ins, session revocations and password changes (successful or not) are written to an append-only `audit_log`, which later phases extend to bookings, payments and check-ins.
 
 ## Changing the database
 
-The database is built from numbered SQL files in [`server/db/migrations/`](server/db/migrations/), applied in order by `npm run db:migrate`. `0001_initial.sql` is the schema from the first phases; every later change is a new file.
+The database is built from numbered SQL files in [`server/db/migrations/`](server/db/migrations/), applied in order by `npm run db:migrate`. Every change after the first is a new file:
 
-- **To change the schema,** add the next file, for example `0002_add_guest_rsvp.sql`, and run `npm run db:migrate`.
+| File | What it does |
+| --- | --- |
+| `0001_initial.sql` | The schema from the first phases: accounts, wallets and the ledger, QRs, rooms and bookings, audit log |
+| `0002_accounts.sql` | Adds the visitor role, `users.org_type` (club or department) and `users.must_change_password` |
+
+- **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.
 - **All or nothing:** each file runs in its own transaction together with its `schema_migrations` row, so a migration that fails partway leaves nothing behind. Don't put `BEGIN` or `COMMIT` in a migration file.
 - **One runner at a time:** an advisory lock makes a second runner wait, then find nothing left to do.
