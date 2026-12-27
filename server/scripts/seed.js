@@ -9,7 +9,13 @@ import { hashPassword } from '../src/auth/passwords.js';
 export const DEMO_USERS = [
   { email: 'student@kaleido.test', fullName: 'Demo Student', role: 'student' },
   { email: 'visitor@kaleido.test', fullName: 'Demo Visitor', role: 'visitor', mustChangePassword: true },
-  { email: 'club@kaleido.test', fullName: 'Dramatics Club Lead', role: 'club', orgName: 'Dramatics Club', orgType: 'club' },
+  {
+    email: 'club@kaleido.test',
+    fullName: 'Dramatics Club Lead',
+    role: 'club',
+    orgName: 'Dramatics Club',
+    orgType: 'club',
+  },
   {
     email: 'department@kaleido.test',
     fullName: 'CSE Department Coordinator',
@@ -22,8 +28,7 @@ export const DEMO_USERS = [
 ];
 
 // F101, F102 ... F109
-const numbered = (block, from, to) =>
-  Array.from({ length: to - from + 1 }, (_, i) => `${block}${from + i}`);
+const numbered = (block, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${block}${from + i}`);
 
 const CLASSROOMS = [
   ...numbered('F', 101, 109),
@@ -32,8 +37,17 @@ const CLASSROOMS = [
   ...numbered('G', 201, 209),
   ...numbered('I', 111, 114),
   ...numbered('I', 210, 213),
-  'J114', 'J115', 'J119', 'J120', 'J121',
-  'J211', 'J214', 'J217', 'J218', 'J219', 'J220',
+  'J114',
+  'J115',
+  'J119',
+  'J120',
+  'J121',
+  'J211',
+  'J214',
+  'J217',
+  'J218',
+  'J219',
+  'J220',
 ];
 
 // The campus rooms clubs can book. Capacities are placeholders by type

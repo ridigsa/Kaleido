@@ -84,6 +84,8 @@ Run from the repository root.
 | `npm test` | Run every test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another |
 | `npm run test:race` | Fire parallel redeems, payments and approvals at the API and check that nothing is spent or booked twice (see below) |
 | `npm run test:overlap` | Two admins approve two overlapping bookings at the same moment; exactly one may win (see below) |
+| `npm run lint` | ESLint and a Prettier check over `server/` (both must pass) |
+| `npm run format` | Rewrite `server/` in the Prettier style |
 | `npm run build` | Production build of the client into `client/dist` |
 
 ## Project layout

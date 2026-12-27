@@ -59,7 +59,7 @@ describe(`${PARALLEL} parallel redeems of the same QR`, () => {
 
       const results = await Promise.all(stalls.map((stall) => redeem(stall, qr.payload)));
 
-      assert.deepEqual(tally(results), { 201: 1, '409 qr_already_used': PARALLEL - 1 });
+      assert.deepEqual(tally(results), { '201': 1, '409 qr_already_used': PARALLEL - 1 });
       const winner = results.findIndex((r) => r.status === 201);
 
       const token = await tokenRow(qr.id);
@@ -82,7 +82,7 @@ describe(`${PARALLEL} parallel redeems of the same QR`, () => {
 
       const results = await Promise.all(Array.from({ length: PARALLEL }, () => redeem(stall, qr.payload)));
 
-      assert.deepEqual(tally(results), { 201: 1, '200 replayed': PARALLEL - 1 });
+      assert.deepEqual(tally(results), { '201': 1, '200 replayed': PARALLEL - 1 });
       const txnIds = new Set(results.map((r) => r.body.redemption?.transactionId));
       assert.equal(txnIds.size, 1, 'every response names the same ledger transaction');
       assert.equal(await ledgerTxnCount(qr.id), 1, 'one ledger transaction for the QR');
@@ -136,7 +136,9 @@ describe(`${PARALLEL} parallel debits on a low balance`, () => {
         [qrs.map((qr) => qr.id)],
       );
       assert.equal(unused.rows[0].n, PARALLEL - canPay, 'refused payments left their QRs unused');
-      t.diagnostic(`start Rs ${start / 100}: ${canPay} paid, ${PARALLEL - canPay} refused, lowest Rs ${(rows[0].lowest ?? start) / 100}, end Rs ${end / 100}`);
+      t.diagnostic(
+        `start Rs ${start / 100}: ${canPay} paid, ${PARALLEL - canPay} refused, lowest Rs ${(rows[0].lowest ?? start) / 100}, end Rs ${end / 100}`,
+      );
     });
   }
 });
@@ -157,16 +159,23 @@ describe(`${PARALLEL} parallel approvals of bookings for one room`, () => {
       const start = dayStart(round);
       const ids = [];
       for (let i = 0; i < PARALLEL; i++) {
-        const booking = await requestRoom(clubs[i % clubs.length], at(start + i * 5 * MINUTE), at(start + (120 + i * 5) * MINUTE));
+        const booking = await requestRoom(
+          clubs[i % clubs.length],
+          at(start + i * 5 * MINUTE),
+          at(start + (120 + i * 5) * MINUTE),
+        );
         ids.push(booking.id);
       }
 
-      const results = await Promise.all(ids.map((id) => api(`/bookings/${id}/approve`, { token: admin.token, body: {} })));
+      const results = await Promise.all(
+        ids.map((id) => api(`/bookings/${id}/approve`, { token: admin.token, body: {} })),
+      );
 
-      assert.deepEqual(tally(results), { 200: 1, '409 booking_conflict': PARALLEL - 1 });
+      assert.deepEqual(tally(results), { '200': 1, '409 booking_conflict': PARALLEL - 1 });
       const winner = ids[results.findIndex((r) => r.status === 200)];
       for (const r of results) {
-        if (r.status === 409) assert.equal(r.body.error.details.conflictsWith.id, winner, 'each refusal names the winner');
+        if (r.status === 409)
+          assert.equal(r.body.error.details.conflictsWith.id, winner, 'each refusal names the winner');
       }
 
       const { rows } = await pool.query(
@@ -174,7 +183,14 @@ describe(`${PARALLEL} parallel approvals of bookings for one room`, () => {
         [ids],
       );
       // Enum order: pending sorts before approved.
-      assert.deepEqual(rows, [{ status: 'pending', n: PARALLEL - 1 }, { status: 'approved', n: 1 }], 'one approved, the rest still pending');
+      assert.deepEqual(
+        rows,
+        [
+          { status: 'pending', n: PARALLEL - 1 },
+          { status: 'approved', n: 1 },
+        ],
+        'one approved, the rest still pending',
+      );
       assert.equal(await overlappingApprovedPairs(), 0, 'no two approved bookings overlap in the room');
       t.diagnostic(`1 approved, ${PARALLEL - 1} refused by the exclusion constraint and left pending`);
     });
@@ -184,11 +200,17 @@ describe(`${PARALLEL} parallel approvals of bookings for one room`, () => {
       const start = dayStart(round) + 10 * 60 * MINUTE;
       const ids = [];
       for (let i = 0; i < PARALLEL; i++) {
-        const booking = await requestRoom(clubs[i % clubs.length], at(start + i * 30 * MINUTE), at(start + (i + 1) * 30 * MINUTE));
+        const booking = await requestRoom(
+          clubs[i % clubs.length],
+          at(start + i * 30 * MINUTE),
+          at(start + (i + 1) * 30 * MINUTE),
+        );
         ids.push(booking.id);
       }
 
-      const results = await Promise.all(ids.map((id) => api(`/bookings/${id}/approve`, { token: admin.token, body: {} })));
+      const results = await Promise.all(
+        ids.map((id) => api(`/bookings/${id}/approve`, { token: admin.token, body: {} })),
+      );
 
       assert.deepEqual(tally(results), { 200: PARALLEL });
       assert.equal(await overlappingApprovedPairs(), 0, 'no two approved bookings overlap in the room');
@@ -242,7 +264,12 @@ function redeem(stall, payload) {
 function tally(results) {
   const counts = {};
   for (const { status, body } of results) {
-    const key = status === 200 && body.replayed ? '200 replayed' : status < 300 ? String(status) : `${status} ${body.error?.code}`;
+    const key =
+      status === 200 && body.replayed
+        ? '200 replayed'
+        : status < 300
+          ? String(status)
+          : `${status} ${body.error?.code}`;
     counts[key] = (counts[key] ?? 0) + 1;
   }
   return counts;
@@ -259,17 +286,24 @@ async function walletIdOf(userId) {
 }
 
 async function lastEntryId(walletId) {
-  const { rows } = await pool.query('SELECT coalesce(max(id), 0) AS id FROM ledger_entries WHERE wallet_id = $1', [walletId]);
+  const { rows } = await pool.query('SELECT coalesce(max(id), 0) AS id FROM ledger_entries WHERE wallet_id = $1', [
+    walletId,
+  ]);
   return rows[0].id;
 }
 
 async function ledgerSum(walletId) {
-  const { rows } = await pool.query('SELECT coalesce(sum(amount_paise), 0)::bigint AS s FROM ledger_entries WHERE wallet_id = $1', [walletId]);
+  const { rows } = await pool.query(
+    'SELECT coalesce(sum(amount_paise), 0)::bigint AS s FROM ledger_entries WHERE wallet_id = $1',
+    [walletId],
+  );
   return rows[0].s;
 }
 
 async function ledgerTxnCount(qrId) {
-  const { rows } = await pool.query('SELECT count(*)::int AS n FROM ledger_transactions WHERE idempotency_key = $1', [`qr:${qrId}`]);
+  const { rows } = await pool.query('SELECT count(*)::int AS n FROM ledger_transactions WHERE idempotency_key = $1', [
+    `qr:${qrId}`,
+  ]);
   return rows[0].n;
 }
 

@@ -7,7 +7,14 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { createUser, pool, refuseProduction, startApi } from '../../../test/support.js';
-import { approvedBooking, createOrganiser, eventWithSlot, hoursFromNow, registerFor, registered } from './test-helpers.js';
+import {
+  approvedBooking,
+  createOrganiser,
+  eventWithSlot,
+  hoursFromNow,
+  registerFor,
+  registered,
+} from './test-helpers.js';
 
 refuseProduction('the registration test');
 
@@ -56,10 +63,16 @@ describe('the seat limit', () => {
     const asAttendee = await api(`/events/${event.id}`, { token: attendee.token });
     const asHost = await api(`/events/${event.id}`, { token: club.token });
 
-    assert.deepEqual(
-      Object.keys(asAttendee.body.slots[0]).sort(),
-      ['endsAt', 'hasEnded', 'id', 'isFull', 'isRegistered', 'number', 'startsAt', 'venue'],
-    );
+    assert.deepEqual(Object.keys(asAttendee.body.slots[0]).sort(), [
+      'endsAt',
+      'hasEnded',
+      'id',
+      'isFull',
+      'isRegistered',
+      'number',
+      'startsAt',
+      'venue',
+    ]);
     assert.equal(asAttendee.body.slots[0].isFull, true);
     assert.equal(asAttendee.body.slots[0].isRegistered, true);
     assert.equal(asHost.body.slots[0].registered, 1);
@@ -164,7 +177,11 @@ describe('who gets a pass', () => {
     await registered(api, attendee, event.id, slotId);
 
     const fee = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { feePaise: 0 } });
-    const passes = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { studentPasses: true } });
+    const passes = await api(`/events/${event.id}`, {
+      token: club.token,
+      method: 'PATCH',
+      body: { studentPasses: true },
+    });
     const title = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { title: 'New Name' } });
 
     assert.equal(before.status, 200, 'free to change before anyone registers');
@@ -191,6 +208,9 @@ describe('my schedule', () => {
       res.body.registrations.map((r) => r.event.id),
       [sooner.event.id, later.event.id],
     );
-    assert.ok(res.body.registrations.every((r) => r.pass?.token), 'each visitor registration has a pass');
+    assert.ok(
+      res.body.registrations.every((r) => r.pass?.token),
+      'each visitor registration has a pass',
+    );
   });
 });

@@ -96,7 +96,14 @@ export async function createRoom({ admin, room, req }) {
   });
 }
 
-const UPDATABLE = { name: 'name', building: 'building', kind: 'kind', capacity: 'capacity', amenities: 'amenities', isActive: 'is_active' };
+const UPDATABLE = {
+  name: 'name',
+  building: 'building',
+  kind: 'kind',
+  capacity: 'capacity',
+  amenities: 'amenities',
+  isActive: 'is_active',
+};
 
 export async function updateRoom({ admin, roomId, changes, req }) {
   const fields = Object.keys(changes).filter((key) => key in UPDATABLE);

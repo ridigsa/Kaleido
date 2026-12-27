@@ -7,7 +7,14 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { createRoom, createUser, pool, refuseProduction, startApi } from '../../../test/support.js';
-import { approvedBooking, createOrganiser, eventWithSlot, hoursFromNow, registered, uniqueTitle } from './test-helpers.js';
+import {
+  approvedBooking,
+  createOrganiser,
+  eventWithSlot,
+  hoursFromNow,
+  registered,
+  uniqueTitle,
+} from './test-helpers.js';
 
 refuseProduction('the venue test');
 
@@ -56,7 +63,13 @@ describe('a slot needs an approved booking of the host', () => {
     });
     const othersRoom = await createRoom('Venue Others Room', 40);
     const others = await approvedBooking(api, { club: otherClub, admin, roomId: othersRoom, from, to });
-    const mine = await approvedBooking(api, { club, admin, roomId: othersRoom, from: hoursFromNow(70), to: hoursFromNow(72) });
+    const mine = await approvedBooking(api, {
+      club,
+      admin,
+      roomId: othersRoom,
+      from: hoursFromNow(70),
+      to: hoursFromNow(72),
+    });
 
     const cases = [
       [pending.body.id, from, hoursFromNow(61), /approved room booking; this booking is pending/],
@@ -98,7 +111,11 @@ describe('a slot needs an approved booking of the host', () => {
 
 describe('moving to a bigger room', () => {
   test('book the bigger room, move the slot, then cancel the old booking', async () => {
-    const { event, slotId, bookingId: smallBooking } = await eventWithSlot(api, {
+    const {
+      event,
+      slotId,
+      bookingId: smallBooking,
+    } = await eventWithSlot(api, {
       club,
       admin,
       capacity: 3,
@@ -136,7 +153,10 @@ describe('moving to a bigger room', () => {
 
     assert.equal(res.status, 409);
     assert.equal(res.body.error.code, 'room_too_small');
-    assert.match(res.body.error.message, /^3 people are registered for this slot, but Venue Tiny Room \w+ holds only 2$/);
+    assert.match(
+      res.body.error.message,
+      /^3 people are registered for this slot, but Venue Tiny Room \w+ holds only 2$/,
+    );
   });
 
   test('times change only while nobody is registered', async () => {
@@ -145,7 +165,10 @@ describe('moving to a bigger room', () => {
 
     const whileEmpty = await moveSlot(event.id, slotId, newTime);
     await fillSlot(event.id, slotId, 1);
-    const afterRegistering = await moveSlot(event.id, slotId, { startsAt: hoursFromNow(110), endsAt: hoursFromNow(111) });
+    const afterRegistering = await moveSlot(event.id, slotId, {
+      startsAt: hoursFromNow(110),
+      endsAt: hoursFromNow(111),
+    });
 
     assert.equal(whileEmpty.status, 200);
     assert.equal(afterRegistering.status, 409);
@@ -173,9 +196,22 @@ describe('who may edit an event', () => {
   test('another organiser gets 403; an admin may edit any event', async () => {
     const { event, slotId } = await eventWithSlot(api, { club, admin });
 
-    const byOther = await api(`/events/${event.id}`, { token: otherClub.token, method: 'PATCH', body: { title: 'Taken' } });
-    const moveByOther = await moveSlot(event.id, slotId, { startsAt: hoursFromNow(1), endsAt: hoursFromNow(2) }, otherClub);
-    const byAdmin = await api(`/events/${event.id}`, { token: admin.token, method: 'PATCH', body: { details: 'Bring ID' } });
+    const byOther = await api(`/events/${event.id}`, {
+      token: otherClub.token,
+      method: 'PATCH',
+      body: { title: 'Taken' },
+    });
+    const moveByOther = await moveSlot(
+      event.id,
+      slotId,
+      { startsAt: hoursFromNow(1), endsAt: hoursFromNow(2) },
+      otherClub,
+    );
+    const byAdmin = await api(`/events/${event.id}`, {
+      token: admin.token,
+      method: 'PATCH',
+      body: { details: 'Bring ID' },
+    });
 
     assert.equal(byOther.status, 403);
     assert.equal(byOther.body.error.code, 'not_event_host');
@@ -199,7 +235,13 @@ describe('who may edit an event', () => {
   test('a slot with registrations cannot be removed; an empty one can', async () => {
     const { event, slotId } = await eventWithSlot(api, { club, admin, startsIn: 130 });
     const roomId = await createRoom('Venue Extra Room', 30);
-    const bookingId = await approvedBooking(api, { club, admin, roomId, from: hoursFromNow(140), to: hoursFromNow(142) });
+    const bookingId = await approvedBooking(api, {
+      club,
+      admin,
+      roomId,
+      from: hoursFromNow(140),
+      to: hoursFromNow(142),
+    });
     const added = await api(`/events/${event.id}/slots`, {
       token: club.token,
       body: { bookingId, startsAt: hoursFromNow(140), endsAt: hoursFromNow(141) },

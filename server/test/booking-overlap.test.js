@@ -98,7 +98,9 @@ describe('the same two approvals on two database connections, forced to overlap'
       await second.query('ROLLBACK');
       assert.equal(await statusOf(a.id), 'approved');
       assert.equal(await statusOf(b.id), 'pending');
-      t.diagnostic(`second approval waited ${wait.ms} ms (${wait.type}: ${wait.event}), then: ${outcome.error.message}`);
+      t.diagnostic(
+        `second approval waited ${wait.ms} ms (${wait.type}: ${wait.event}), then: ${outcome.error.message}`,
+      );
     } finally {
       await rollbackBoth();
     }

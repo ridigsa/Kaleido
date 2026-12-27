@@ -10,11 +10,7 @@ export const EVENT_LIMITS = Object.freeze({
 
 const title = z.string().trim().min(1).max(120);
 const details = z.string().trim().max(5000);
-const feePaise = z
-  .number()
-  .int('feePaise is a whole number of paise')
-  .min(0)
-  .max(EVENT_LIMITS.maxFeePaise);
+const feePaise = z.number().int('feePaise is a whole number of paise').min(0).max(EVENT_LIMITS.maxFeePaise);
 
 const endsAfterStart = (slot) => Date.parse(slot.endsAt) > Date.parse(slot.startsAt);
 const endsAfterStartError = { error: 'endsAt must be after startsAt', path: ['endsAt'] };
@@ -37,7 +33,10 @@ export const listEventsQuery = z
     page: z.coerce.number().int().min(1).max(1000).default(1),
     pageSize: z.coerce.number().int().min(1).max(EVENT_LIMITS.maxPageSize).default(EVENT_LIMITS.pageSize),
     // Organisers: only my events, past ones and ones without slots included.
-    mine: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+    mine: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
   })
   .refine((q) => !q.from || !q.to || Date.parse(q.to) > Date.parse(q.from), {
     error: 'to must be after from',

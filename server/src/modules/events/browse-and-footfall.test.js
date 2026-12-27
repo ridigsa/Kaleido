@@ -33,7 +33,11 @@ describe('the event list', () => {
   const events = [];
 
   before(async () => {
-    for (const [startsIn, name] of [[170, 'Middle'], [150, 'First'], [190, 'Last']]) {
+    for (const [startsIn, name] of [
+      [170, 'Middle'],
+      [150, 'First'],
+      [190, 'Last'],
+    ]) {
       const created = await eventWithSlot(api, { club, admin, startsIn, event: { title: `${word} ${name}` } });
       events.push({ name, id: created.event.id });
     }
@@ -46,8 +50,14 @@ describe('the event list', () => {
     const desc = await listEvents({ q: word, sort: 'desc' });
 
     assert.equal(asc.status, 200);
-    assert.deepEqual(asc.body.events.map((e) => e.id), ['First', 'Middle', 'Last'].map(idOf));
-    assert.deepEqual(desc.body.events.map((e) => e.id), ['Last', 'Middle', 'First'].map(idOf));
+    assert.deepEqual(
+      asc.body.events.map((e) => e.id),
+      ['First', 'Middle', 'Last'].map(idOf),
+    );
+    assert.deepEqual(
+      desc.body.events.map((e) => e.id),
+      ['Last', 'Middle', 'First'].map(idOf),
+    );
     assert.equal(asc.body.total, 3);
   });
 
@@ -62,15 +72,24 @@ describe('the event list', () => {
 
   test('filter by date', async () => {
     const res = await listEvents({ q: word, from: hoursFromNow(160), to: hoursFromNow(180) });
-    assert.deepEqual(res.body.events.map((e) => e.id), [idOf('Middle')]);
+    assert.deepEqual(
+      res.body.events.map((e) => e.id),
+      [idOf('Middle')],
+    );
   });
 
   test('pages', async () => {
     const page1 = await listEvents({ q: word, pageSize: 2 });
     const page2 = await listEvents({ q: word, pageSize: 2, page: 2 });
 
-    assert.deepEqual(page1.body.events.map((e) => e.id), ['First', 'Middle'].map(idOf));
-    assert.deepEqual(page2.body.events.map((e) => e.id), [idOf('Last')]);
+    assert.deepEqual(
+      page1.body.events.map((e) => e.id),
+      ['First', 'Middle'].map(idOf),
+    );
+    assert.deepEqual(
+      page2.body.events.map((e) => e.id),
+      [idOf('Last')],
+    );
     assert.equal(page2.body.total, 3);
   });
 

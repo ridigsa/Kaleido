@@ -9,8 +9,7 @@ import { invalidQr, newNonce, readQr, signQr } from '../lib/qr.js';
 export const QR_KINDS = Object.freeze(['wallet_payment', 'coupon']);
 export const QR_PAYMENT_LIMITS = Object.freeze({ minPaise: 100, maxPaise: 500_000 }); // Rs 1 to Rs 5,000
 
-const notEnoughBalance = () =>
-  new HttpError(409, 'Not enough balance in the wallet', { code: 'insufficient_funds' });
+const notEnoughBalance = () => new HttpError(409, 'Not enough balance in the wallet', { code: 'insufficient_funds' });
 const walletFrozen = () => new HttpError(409, 'The wallet is frozen', { code: 'wallet_frozen' });
 const couponNotActive = () =>
   new HttpError(409, 'This coupon has already been used, voided or has expired', { code: 'coupon_not_active' });
@@ -187,8 +186,10 @@ export async function redeemQr({ vendor, payload, req }) {
         if (token?.used_by === vendor.id) {
           return { replayed: true, redemption: redemptionOf(token), balancePaise: token.vendor_balance_after };
         }
-        throw problemWith(token, vendor) ??
-          new HttpError(409, 'This QR could not be redeemed. Scan it again', { code: 'qr_unavailable' });
+        throw (
+          problemWith(token, vendor) ??
+          new HttpError(409, 'This QR could not be redeemed. Scan it again', { code: 'qr_unavailable' })
+        );
       }
       tokenId = claimed.id;
 
@@ -263,7 +264,7 @@ export async function redeemQr({ vendor, payload, req }) {
         action: 'qr.redeem_rejected',
         entityType: 'qr_token',
         entityId: tokenId,
-        details: { reason: err instanceof HttpError ? err.code : err.constraint ?? err.code },
+        details: { reason: err instanceof HttpError ? err.code : (err.constraint ?? err.code) },
         req,
       }).catch(() => {});
     }
@@ -335,9 +336,8 @@ function redemptionOf(token) {
 }
 
 async function assertActiveVendor(client, vendorId) {
-  const { rows } = await client.query(
-    `SELECT 1 FROM users WHERE id = $1 AND role = 'vendor' AND is_active`,
-    [vendorId],
-  );
+  const { rows } = await client.query(`SELECT 1 FROM users WHERE id = $1 AND role = 'vendor' AND is_active`, [
+    vendorId,
+  ]);
   if (!rows[0]) throw new HttpError(422, 'There is no active stall with that vendorId', { code: 'vendor_not_found' });
 }

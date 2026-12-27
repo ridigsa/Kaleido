@@ -23,10 +23,7 @@ export const TOPUP_METHODS = Object.freeze(['upi', 'card', 'netbanking']);
  */
 export async function topUp({ user, amountPaise, method, idempotencyKey, req }) {
   return withTransaction(async (client) => {
-    const { rows: walletRows } = await client.query(
-      'SELECT id, status FROM wallets WHERE owner_id = $1',
-      [user.id],
-    );
+    const { rows: walletRows } = await client.query('SELECT id, status FROM wallets WHERE owner_id = $1', [user.id]);
     const wallet = walletRows[0];
     if (!wallet) throw new HttpError(404, 'This account has no wallet', { code: 'wallet_not_found' });
 

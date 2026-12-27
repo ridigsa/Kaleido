@@ -85,8 +85,17 @@ export async function requestBooking({ club, booking, req }) {
                              expected_headcount, requirements, notes)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING id`,
-      [roomId, club.id, booking.title, booking.purpose, startsAt, endsAt,
-        expectedHeadcount, booking.requirements, booking.notes ?? null],
+      [
+        roomId,
+        club.id,
+        booking.title,
+        booking.purpose,
+        startsAt,
+        endsAt,
+        expectedHeadcount,
+        booking.requirements,
+        booking.notes ?? null,
+      ],
     );
     const id = inserted[0].id;
 
@@ -309,7 +318,8 @@ async function whyNotReviewable(db, id, { approving }) {
     });
   }
   if (approving && !b.in_future) return bookingStarted();
-  if (approving && !b.room_active) return new HttpError(409, 'The room is not open for booking', { code: 'room_inactive' });
+  if (approving && !b.room_active)
+    return new HttpError(409, 'The room is not open for booking', { code: 'room_inactive' });
   return new HttpError(409, 'This booking could not be updated. Try again', { code: 'booking_unavailable' });
 }
 

@@ -127,7 +127,12 @@ function hostFor(user, requestedHostId) {
   return user.id;
 }
 
-const EVENT_AUDIT_FIELDS = { title: 'title', details: 'details', feePaise: 'fee_paise', studentPasses: 'student_passes' };
+const EVENT_AUDIT_FIELDS = {
+  title: 'title',
+  details: 'details',
+  feePaise: 'fee_paise',
+  studentPasses: 'student_passes',
+};
 
 /**
  * Edits the title, details, fee or student-pass setting. The event row is
@@ -397,16 +402,23 @@ export async function checkInWithToken({ user, token, gate, req }) {
       const pass = await repo.findPassForGate(client, { passId: claims.passId }, { lock: 'SHARE' });
       if (!pass) return refuse(scan, null, 'unknown_pass', invalidPass());
       if (!canManage(user, pass.host_id)) {
-        return refuse(scan, pass, 'other_organiser', new ForbiddenError(
-          'This pass is for an event run by another organiser', { code: 'not_your_event' },
-        ));
+        return refuse(
+          scan,
+          pass,
+          'other_organiser',
+          new ForbiddenError('This pass is for an event run by another organiser', { code: 'not_your_event' }),
+        );
       }
       if (pass.status === 'revoked') return refuse(scan, pass, 'revoked', passRevoked());
       if (claims.version !== pass.version || !sameNonce(claims.nonce, pass.nonce)) {
-        return refuse(scan, pass, 'superseded', new ConflictError(
-          'This QR has been replaced by a newer one. Ask the holder to open their pass again',
-          { code: 'pass_superseded' },
-        ));
+        return refuse(
+          scan,
+          pass,
+          'superseded',
+          new ConflictError('This QR has been replaced by a newer one. Ask the holder to open their pass again', {
+            code: 'pass_superseded',
+          }),
+        );
       }
       if (claims.expiresAt <= new Date()) return refuse(scan, pass, 'expired', passExpired());
       return admit(scan, pass);
@@ -421,9 +433,14 @@ export async function checkInWithCode({ user, code, gate, req }) {
       const scan = { client, user, gate, method: 'code', req };
       const pass = await repo.findPassForGate(client, { code }, { lock: 'SHARE' });
       if (!pass || !canManage(user, pass.host_id)) {
-        return refuse(scan, null, 'unknown_code', new NotFoundError('No pass with that code for your events', {
-          code: 'pass_not_found',
-        }));
+        return refuse(
+          scan,
+          null,
+          'unknown_code',
+          new NotFoundError('No pass with that code for your events', {
+            code: 'pass_not_found',
+          }),
+        );
       }
       if (pass.status === 'revoked') return refuse(scan, pass, 'revoked', passRevoked());
       return admit(scan, pass);
@@ -439,23 +456,30 @@ async function admit(scan, pass) {
   const { client, user, gate, method, req } = scan;
   if (pass.too_early) {
     const opensAt = new Date(pass.starts_at.getTime() - 3 * 3_600_000);
-    return refuse(scan, pass, 'too_early', new ConflictError(`Check-in for this slot opens at ${festTime(opensAt)}`, {
-      code: 'check_in_not_open',
-      details: { opensAt },
-    }));
+    return refuse(
+      scan,
+      pass,
+      'too_early',
+      new ConflictError(`Check-in for this slot opens at ${festTime(opensAt)}`, {
+        code: 'check_in_not_open',
+        details: { opensAt },
+      }),
+    );
   }
   if (pass.ended) return refuse(scan, pass, 'expired', passExpired());
 
   const checkIn = await repo.insertCheckIn(client, { passId: pass.id, gate, method, checkedInBy: user.id });
   if (!checkIn) {
     const earlier = await repo.findTodaysCheckIn(client, pass.id, pass.event_id);
-    return refuse(scan, pass, 'already_checked_in', new ConflictError(
-      `Already checked in at ${festTime(earlier.checked_in_at)} by ${earlier.gate}`,
-      {
+    return refuse(
+      scan,
+      pass,
+      'already_checked_in',
+      new ConflictError(`Already checked in at ${festTime(earlier.checked_in_at)} by ${earlier.gate}`, {
         code: 'already_checked_in',
         details: { checkedInAt: earlier.checked_in_at, gate: earlier.gate, checkedInBy: earlier.checked_in_by_name },
-      },
-    ));
+      }),
+    );
   }
 
   await audit(client, {

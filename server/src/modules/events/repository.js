@@ -120,10 +120,9 @@ export async function savePoster(db, { eventId, mimeType, bytes, uploadedBy }) {
 }
 
 export async function findPoster(db, eventId) {
-  const { rows } = await db.query(
-    'SELECT mime_type, bytes, etag, updated_at FROM event_posters WHERE event_id = $1',
-    [eventId],
-  );
+  const { rows } = await db.query('SELECT mime_type, bytes, etag, updated_at FROM event_posters WHERE event_id = $1', [
+    eventId,
+  ]);
   return rows[0] ?? null;
 }
 
@@ -238,19 +237,19 @@ export async function listSchedule(db, userId) {
 
 /** One registration of the user's, with its pass if any. */
 export async function findRegistration(db, registrationId, userId) {
-  const { rows } = await db.query(
-    `SELECT ${ATTENDEE_COLUMNS} ${ATTENDEE_FROM} WHERE x.id = $1 AND x.user_id = $2`,
-    [registrationId, userId],
-  );
+  const { rows } = await db.query(`SELECT ${ATTENDEE_COLUMNS} ${ATTENDEE_FROM} WHERE x.id = $1 AND x.user_id = $2`, [
+    registrationId,
+    userId,
+  ]);
   return rows[0] ?? null;
 }
 
 /** The pass, if it belongs to this user. Anyone else's pass is simply not found. */
 export async function findPassOfHolder(db, passId, userId) {
-  const { rows } = await db.query(
-    `SELECT ${ATTENDEE_COLUMNS} ${ATTENDEE_FROM} WHERE p.id = $1 AND x.user_id = $2`,
-    [passId, userId],
-  );
+  const { rows } = await db.query(`SELECT ${ATTENDEE_COLUMNS} ${ATTENDEE_FROM} WHERE p.id = $1 AND x.user_id = $2`, [
+    passId,
+    userId,
+  ]);
   return rows[0] ?? null;
 }
 

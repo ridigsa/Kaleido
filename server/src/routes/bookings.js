@@ -33,7 +33,9 @@ const requestBody = z
       .max(BOOKING_LIMITS.maxRequirements)
       .default([])
       // Drop repeats, ignoring case; the first spelling wins.
-      .transform((items) => items.filter((item, i) => items.findIndex((x) => x.toLowerCase() === item.toLowerCase()) === i)),
+      .transform((items) =>
+        items.filter((item, i) => items.findIndex((x) => x.toLowerCase() === item.toLowerCase()) === i),
+      ),
     notes: z.string().trim().max(2000).optional(),
   })
   .superRefine((b, ctx) => {
@@ -41,9 +43,17 @@ const requestBody = z
     if (!(length > 0)) {
       ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'endsAt must be after startsAt' });
     } else if (length < BOOKING_LIMITS.minMinutes * MINUTE) {
-      ctx.addIssue({ code: 'custom', path: ['endsAt'], message: `A booking lasts at least ${BOOKING_LIMITS.minMinutes} minutes` });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['endsAt'],
+        message: `A booking lasts at least ${BOOKING_LIMITS.minMinutes} minutes`,
+      });
     } else if (length > BOOKING_LIMITS.maxHours * HOUR) {
-      ctx.addIssue({ code: 'custom', path: ['endsAt'], message: `A booking lasts at most ${BOOKING_LIMITS.maxHours} hours` });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['endsAt'],
+        message: `A booking lasts at most ${BOOKING_LIMITS.maxHours} hours`,
+      });
     }
   })
   // The event name defaults to the first line of the purpose.

@@ -34,7 +34,10 @@ test('builds an empty database from the real migrations, then has nothing left t
     const { rows: rules } = await client.query(
       `SELECT conname FROM pg_constraint WHERE conname IN ('booking_no_overlap', 'wallet_no_overdraft') ORDER BY conname`,
     );
-    assert.deepEqual(rules.map((rule) => rule.conname), ['booking_no_overlap', 'wallet_no_overdraft']);
+    assert.deepEqual(
+      rules.map((rule) => rule.conname),
+      ['booking_no_overlap', 'wallet_no_overdraft'],
+    );
 
     assert.deepEqual(await migrate(client, quiet), [], 'a second run applies nothing');
   });
@@ -138,8 +141,15 @@ test('two runners started at once apply each migration exactly once', async () =
     try {
       const results = await Promise.all([migrate(first, { dir, ...quiet }), migrate(second, { dir, ...quiet })]);
 
-      assert.deepEqual(results.flat().sort(), ['0001_slow.sql', '0002_create_b.sql'], 'each file applied by one runner');
-      assert.ok(results.some((files) => files.length === 0), 'the other runner found nothing to do');
+      assert.deepEqual(
+        results.flat().sort(),
+        ['0001_slow.sql', '0002_create_b.sql'],
+        'each file applied by one runner',
+      );
+      assert.ok(
+        results.some((files) => files.length === 0),
+        'the other runner found nothing to do',
+      );
       assert.deepEqual(await appliedVersions(first), [1, 2]);
     } finally {
       await second.end();
@@ -150,7 +160,9 @@ test('two runners started at once apply each migration exactly once', async () =
 test('refuses badly named and duplicate-numbered files', async () => {
   await withMigrations(async (dir, client) => {
     await writeFile(path.join(dir, '2_oops.sql'), 'SELECT 1;\n');
-    await assert.rejects(migrate(client, { dir, ...quiet }), { message: /2_oops\.sql: migration files are named like/ });
+    await assert.rejects(migrate(client, { dir, ...quiet }), {
+      message: /2_oops\.sql: migration files are named like/,
+    });
 
     await rm(path.join(dir, '2_oops.sql'));
     await writeFile(path.join(dir, '0001_one.sql'), 'SELECT 1;\n');

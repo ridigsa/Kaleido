@@ -39,8 +39,7 @@ export function notFound(req, res) {
   send(res, 404, 'not_found', `No route for ${req.method} ${req.originalUrl}`);
 }
 
-// eslint-disable-next-line no-unused-vars
-export function errorHandler(err, req, res, next) {
+export function errorHandler(err, req, res, _next) {
   if (err instanceof HttpError) {
     return send(res, err.status, err.code ?? 'error', err.message, err.details);
   }

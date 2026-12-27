@@ -3,6 +3,8 @@ export const ROLES = Object.freeze(['student', 'visitor', 'club', 'vendor', 'adm
 
 // Who may do what, in one place. Routes ask for a permission (or a role),
 // so changing policy never means hunting through route files.
+// The columns make the policy easy to scan, so Prettier leaves this table alone.
+// prettier-ignore
 export const PERMISSIONS = Object.freeze({
   'wallet:use':      ['student', 'club', 'vendor'],
   'wallet:topup':    ['student', 'club'],

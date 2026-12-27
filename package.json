@@ -17,6 +17,8 @@
     "test": "npm test -w server",
     "test:race": "npm run test:race -w server",
     "test:overlap": "npm run test:overlap -w server",
+    "lint": "npm run lint -w server",
+    "format": "npm run format -w server",
     "build": "npm run build -w client"
   },
   "engines": {

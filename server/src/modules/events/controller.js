@@ -43,7 +43,7 @@ export async function getPoster(req, res) {
   res.set({
     'Content-Type': poster.mime_type,
     'Cache-Control': 'private, max-age=300',
-    ETag: `"${poster.etag}"`,
+    'ETag': `"${poster.etag}"`,
     'Last-Modified': poster.updated_at.toUTCString(),
   });
   if (req.fresh) return res.status(304).end();
