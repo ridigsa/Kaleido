@@ -1,12 +1,15 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '../auth.jsx';
 import { roleClass, roleLabel } from '../roles.js';
+import { Loading } from './States.jsx';
 
 // Each page appears in the menu only for roles that may use it.
 const NAV_ITEMS = [
   { to: '/events', label: 'Events', permission: 'event:read' },
   { to: '/schedule', label: 'My schedule', permission: 'event:register' },
+  { to: '/manage', label: (user) => (user.role === 'admin' ? 'Manage events' : 'My events'), permission: 'event:manage' },
+  { to: '/bookings', label: 'Room bookings', permission: 'booking:read' },
   { to: '/account', label: 'Account' },
 ];
 
@@ -36,13 +39,15 @@ export default function Layout() {
         <nav className="nav" aria-label="Main">
           {items.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end}>
-              {item.label}
+              {typeof item.label === 'function' ? item.label(user) : item.label}
             </NavLink>
           ))}
         </nav>
       </header>
       <main id="main" className="content" tabIndex={-1}>
-        <Outlet />
+        <Suspense fallback={<Loading label="Loading page" />}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

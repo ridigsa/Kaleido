@@ -5,7 +5,7 @@ import { useAuth } from '../auth.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
 import Poster from '../components/Poster.jsx';
 import { Empty, QueryView, TraceLine } from '../components/States.jsx';
-import { formatRupees, formatTimeRange, hostName } from '../format.js';
+import { festDayKey, formatRupees, formatTime, formatTimeRange, hostName } from '../format.js';
 
 // What a refused registration means for the person who pressed the button.
 export const REGISTER_MESSAGES = {
@@ -51,6 +51,11 @@ function EventDetails({ event }) {
         <div className="event-header-body">
           <h1>{event.title}</h1>
           <p className="muted">by {hostName(event.host)}</p>
+          {event.canManage && (
+            <p>
+              <Link to={`/manage/${event.id}`}>Manage this event</Link>
+            </p>
+          )}
           <p>
             {event.feePaise === 0 ? (
               <strong>Free entry</strong>
@@ -75,7 +80,7 @@ function EventDetails({ event }) {
         ) : (
           <ul className="slot-list">
             {event.slots.map((slot) => (
-              <SlotRow key={slot.id} eventId={event.id} slot={slot} canRegister={canRegister} />
+              <SlotRow key={slot.id} event={event} slot={slot} canRegister={canRegister} />
             ))}
           </ul>
         )}
@@ -84,7 +89,8 @@ function EventDetails({ event }) {
   );
 }
 
-function SlotRow({ eventId, slot, canRegister }) {
+function SlotRow({ event, slot, canRegister }) {
+  const eventId = event.id;
   const queryClient = useQueryClient();
   const registration = useMutation({
     mutationFn: () => api(`/events/${eventId}/slots/${slot.id}/register`, { method: 'POST' }),
@@ -106,7 +112,7 @@ function SlotRow({ eventId, slot, canRegister }) {
           {slot.venue.name}
           {slot.venue.building && `, ${slot.venue.building}`}
         </p>
-        {slot.capacity !== undefined && <OrganiserNumbers slot={slot} />}
+        {slot.capacity !== undefined && <OrganiserNumbers event={event} slot={slot} />}
       </div>
       <div className="slot-action">
         <SlotStatus
@@ -152,17 +158,31 @@ function SlotStatus({ slot, canRegister, pending, onRegister, label }) {
 }
 
 // Only the host and admins get these numbers from the API.
-function OrganiserNumbers({ slot }) {
+function OrganiserNumbers({ event, slot }) {
+  const { can } = useAuth();
   return (
     <>
       <p className="small">
         {slot.registered} of {slot.capacity} seats taken
       </p>
       {slot.nearlyFull && (
-        <p className="warning small" role="note">
-          {slot.warning}
-        </p>
+        <div className="warning small" role="note">
+          <p>{slot.warning}</p>
+          {can('booking:request') && !slot.hasEnded && <Link to={biggerRoomLink(event, slot)}>Book a bigger room</Link>}
+        </div>
       )}
     </>
   );
+}
+
+// The request form, filled in with this slot's time and more seats than its room.
+export function biggerRoomLink(event, slot) {
+  const params = new URLSearchParams({
+    day: festDayKey(slot.startsAt),
+    start: formatTime(slot.startsAt),
+    end: formatTime(slot.endsAt),
+    people: String(slot.capacity + 1),
+    title: event.title,
+  });
+  return `/bookings/new?${params}`;
 }

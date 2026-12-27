@@ -33,7 +33,8 @@ const timeFormat = new Intl.DateTimeFormat('en-IN', {
   timeZone: FEST_TIME_ZONE,
   hour: '2-digit',
   minute: '2-digit',
-  hour12: false,
+  // Not hour12: false, which some browsers render as "24:00" at midnight.
+  hourCycle: 'h23',
 });
 // en-CA writes dates as YYYY-MM-DD, which sorts and compares as text.
 const dayKeyFormat = new Intl.DateTimeFormat('en-CA', {
@@ -64,6 +65,11 @@ export function formatTimeRange(startsAt, endsAt) {
 /** The instant a fest day (YYYY-MM-DD) starts, as an ISO string for the API. */
 export function festDayStart(day) {
   return new Date(`${day}T00:00:00${FEST_UTC_OFFSET}`).toISOString();
+}
+
+/** The instant of a fest-day date and a time from form inputs (YYYY-MM-DD and HH:MM). */
+export function festDateTime(day, time) {
+  return new Date(`${day}T${time}:00${FEST_UTC_OFFSET}`).toISOString();
 }
 
 /** The instant after a fest day ends: the start of the next day. */
