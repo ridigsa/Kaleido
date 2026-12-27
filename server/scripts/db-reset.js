@@ -1,5 +1,5 @@
 // Drops everything in the public schema, rebuilds it from db/migrations and
-// seeds the demo users and rooms. Development only: this deletes all data.
+// seeds the demo users, rooms and events. Development only: this deletes all data.
 import pg from 'pg';
 import { migrate } from './migrate.js';
 import { seed } from './seed.js';

@@ -1,8 +1,10 @@
-// Creates one demo account per role and the campus rooms. Safe to
-// run again: existing accounts and rooms are reset to the values below.
+// Creates one demo account per role, the campus rooms and a few demo events.
+// Safe to run again: existing accounts and rooms are reset to the values
+// below, and demo events that already exist are left as they are.
 import pg from 'pg';
 import { pathToFileURL } from 'node:url';
 import { hashPassword } from '../src/auth/passwords.js';
+import { seedDemoEvents } from './demo-events.js';
 
 // The demo visitor starts the way real visitors will: with a password chosen
 // by someone else, which must be changed at first sign-in.
@@ -95,13 +97,14 @@ export async function seed(client) {
     );
   }
   console.log(`  ${CAMPUS_ROOMS.length} rooms`);
+  await seedDemoEvents(client);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await client.connect();
   try {
-    console.log('Seeding demo users and rooms:');
+    console.log('Seeding demo users, rooms and events:');
     await client.query('BEGIN');
     await seed(client);
     await client.query('COMMIT');
