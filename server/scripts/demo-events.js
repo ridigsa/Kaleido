@@ -40,13 +40,13 @@ function demoEvents() {
     },
     {
       host: 'department@kaleido.test',
-      title: 'Hack the Fest: 12-hour build',
+      title: 'Hack the Fest: 10-hour build',
       details:
         'Teams of up to four build anything that makes the fest better. Mentors from the department are around all day.\nLaptops and chargers are yours to bring.',
       feePaise: 20000,
       studentPasses: false,
       room: 'Auditorium',
-      slots: [{ startsAt: at(2, 9), endsAt: at(2, 21) }],
+      slots: [{ startsAt: at(2, 10), endsAt: at(2, 20) }],
     },
     {
       host: 'club@kaleido.test',
@@ -71,13 +71,13 @@ export async function seedDemoEvents(client) {
     }
 
     const roomId = await idOf(client, 'SELECT id FROM rooms WHERE name = $1', event.room);
-    const bookingId = await approvedBooking(client, { event, hostId, roomId, admin });
     const { rows } = await client.query(
       `INSERT INTO events (host_id, title, details, fee_paise, student_passes)
        VALUES ($1, $2, $3, $4, $5) RETURNING id`,
       [hostId, event.title, event.details, event.feePaise, event.studentPasses],
     );
     for (const slot of event.slots) {
+      const bookingId = await approvedBooking(client, { title: event.title, slot, hostId, roomId, admin });
       await client.query('INSERT INTO event_slots (event_id, booking_id, starts_at, ends_at) VALUES ($1, $2, $3, $4)', [
         rows[0].id,
         bookingId,
@@ -89,15 +89,15 @@ export async function seedDemoEvents(client) {
   }
 }
 
-// One booking covering every slot of the event, from 30 minutes before the
-// first to 30 minutes after the last.
-async function approvedBooking(client, { event, hostId, roomId, admin }) {
-  const startsAt = new Date(Math.min(...event.slots.map((s) => s.startsAt.getTime())) - HOUR / 2);
-  const endsAt = new Date(Math.max(...event.slots.map((s) => s.endsAt.getTime())) + HOUR / 2);
+// A booking for one slot, from 30 minutes before it to 30 minutes after, as
+// a club would request it (the API allows at most 12 hours per booking).
+async function approvedBooking(client, { title, slot, hostId, roomId, admin }) {
+  const startsAt = new Date(slot.startsAt.getTime() - HOUR / 2);
+  const endsAt = new Date(slot.endsAt.getTime() + HOUR / 2);
   const { rows } = await client.query(
     `INSERT INTO bookings (room_id, requested_by, title, purpose, starts_at, ends_at, expected_headcount)
      VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [roomId, hostId, event.title, 'Demo event from the seed', startsAt, endsAt, 50],
+    [roomId, hostId, title, 'Demo event from the seed', startsAt, endsAt, 50],
   );
   await client.query(
     `UPDATE bookings SET status = 'approved', reviewed_by = $2, reviewed_at = now(), review_note = 'Demo data'
