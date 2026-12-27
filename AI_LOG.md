@@ -68,3 +68,11 @@ if student passes are off then the footfall is the number of students whove regi
 **Prompt:** Approve plan
 
 **Work:** Part A done: migration 0002 adds the visitor role, club or department organisers and a must-change-password flag; the API blocks flagged accounts until `POST /api/auth/change-password` succeeds, which revokes older tokens; demo visitor and department accounts seeded; 7 tests added. Part B done: migration 0003 replaces the unused guest sketch tables with events, slots inside approved bookings, registrations with a database-enforced seat limit, signed versioned passes and once-a-day check-ins; a new `events` module (routes, controller, service, repository) with 41 tests, including 20-way races for the last seat and for one pass at 20 gates; seven deliberate breaks each caught by their test; `docs/ARCHITECTURE.md` added and the README updated.
+
+**Prompt:** Plan Part C
+
+**Work:** Explored the client (no router, no server-state library, no forms library, only Login and Home pages) and proposed a plan for the event pages in four committed steps, with the new dependencies, test approach and choices listed. No code changed; waiting for approval.
+
+**Prompt:** Approve plan
+
+**Work:** Started Part C in four committed steps: foundations and the change-password screen, attendee pages, organiser pages (with room bookings and seeded demo events), then the gate screen.

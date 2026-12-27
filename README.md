@@ -81,7 +81,9 @@ Run from the repository root.
 | `npm run db:migrate` | Apply any migrations not yet applied (see "Changing the database") |
 | `npm run db:reset` | Drop everything, re-apply every migration, re-seed (dev only) |
 | `npm run seed` | Create or reset the demo accounts and rooms (safe to re-run) |
-| `npm test` | Run every test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another |
+| `npm test` | Run the server tests, then the client tests |
+| `npm run test:server` | Every server test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another, against the real database |
+| `npm run test:client` | The page tests (Vitest and Testing Library, with `fetch` replaced by a fake API in `client/src/test/fake-api.jsx`) |
 | `npm run test:race` | Fire parallel redeems, payments and approvals at the API and check that nothing is spent or booked twice (see below) |
 | `npm run test:overlap` | Two admins approve two overlapping bookings at the same moment; exactly one may win (see below) |
 | `npm run build` | Production build of the client into `client/dist` |

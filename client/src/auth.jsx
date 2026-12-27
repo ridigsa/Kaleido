@@ -1,21 +1,29 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, setUnauthorizedHandler, tokenStore } from './api.js';
+import { useQueryClient } from '@tanstack/react-query';
+import { api, setSessionHandlers, tokenStore } from './api.js';
 
 const AuthContext = createContext(null);
 const signedOut = { status: 'signed-out', user: null, permissions: [] };
 
 export function AuthProvider({ children }) {
+  const queryClient = useQueryClient();
   const [state, setState] = useState(() =>
     tokenStore.get() ? { ...signedOut, status: 'loading' } : signedOut,
   );
 
+  // Cached pages belong to the account that loaded them.
   const logout = useCallback(() => {
     tokenStore.clear();
+    queryClient.clear();
     setState(signedOut);
+  }, [queryClient]);
+
+  const requirePasswordChange = useCallback(() => {
+    setState((current) => (current.user ? { ...current, user: { ...current.user, mustChangePassword: true } } : current));
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(logout);
+    setSessionHandlers({ unauthorized: logout, passwordChangeRequired: requirePasswordChange });
     if (!tokenStore.get()) return undefined;
 
     let cancelled = false;
@@ -29,20 +37,31 @@ export function AuthProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [logout]);
+  }, [logout, requirePasswordChange]);
 
-  const login = useCallback(async (email, password) => {
-    const { token, user, permissions } = await api('/auth/login', {
-      method: 'POST',
-      body: { email, password },
-    });
-    tokenStore.set(token);
-    setState({ status: 'signed-in', user, permissions });
+  const signIn = useCallback((session) => {
+    tokenStore.set(session.token);
+    setState({ status: 'signed-in', user: session.user, permissions: session.permissions });
   }, []);
+
+  const login = useCallback(
+    async (email, password) => signIn(await api('/auth/login', { method: 'POST', body: { email, password } })),
+    [signIn],
+  );
+
+  // The server signs out every other session and returns a fresh token.
+  const changePassword = useCallback(
+    async (currentPassword, newPassword) =>
+      signIn(await api('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } })),
+    [signIn],
+  );
 
   const can = useCallback((permission) => state.permissions.includes(permission), [state.permissions]);
 
-  const value = useMemo(() => ({ ...state, login, logout, can }), [state, login, logout, can]);
+  const value = useMemo(
+    () => ({ ...state, login, logout, changePassword, can }),
+    [state, login, logout, changePassword, can],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

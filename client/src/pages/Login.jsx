@@ -1,66 +1,59 @@
 import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useAuth } from '../auth.jsx';
-import { DEMO_ACCOUNTS, DEMO_PASSWORD, ROLE_LABELS, SHOW_DEMO_LOGINS } from '../roles.js';
+import { TextField } from '../components/Field.jsx';
+import { ErrorState } from '../components/States.jsx';
+import { useDocumentTitle } from '../components/Layout.jsx';
+import { DEMO_ACCOUNTS, DEMO_PASSWORD, SHOW_DEMO_LOGINS } from '../roles.js';
+
+const loginSchema = z.object({
+  email: z.email('Enter the email you registered with'),
+  password: z.string().min(1, 'Enter your password'),
+});
 
 export default function Login() {
+  useDocumentTitle('Sign in');
   const { login } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({ resolver: zodResolver(loginSchema) });
 
-  async function signIn(nextEmail, nextPassword) {
-    setBusy(true);
-    setError('');
+  async function signIn({ email, password }) {
+    setError(null);
     try {
-      await login(nextEmail, nextPassword);
+      await login(email, password);
     } catch (err) {
-      setError(err.message);
-      setBusy(false);
+      setError(err);
     }
-  }
-
-  function onSubmit(event) {
-    event.preventDefault();
-    signIn(email, password);
   }
 
   return (
     <div className="login-page">
-      <form className="card login-card" onSubmit={onSubmit}>
-        <div className="brand-mark">K</div>
+      <form className="card login-card" onSubmit={handleSubmit(signIn)} noValidate>
+        <div className="brand-mark" aria-hidden="true">
+          K
+        </div>
         <h1>Sign in to Kaleido</h1>
-        <p className="muted">One place for rooms, wallets, passes and guests at the fest.</p>
+        <p className="muted">Events, rooms, wallets and passes for the fest, in one place.</p>
 
-        <label>
-          Email
-          <input
-            type="email"
-            autoComplete="username"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </label>
+        <TextField label="Email" type="email" autoComplete="username" error={errors.email} {...register('email')} />
+        <TextField
+          label="Password"
+          type="password"
+          autoComplete="current-password"
+          error={errors.password}
+          {...register('password')}
+        />
 
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorState error={error} />}
 
-        <button className="primary" type="submit" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
+        <button className="primary" type="submit" disabled={isSubmitting}>
+          {isSubmitting ? 'Signing in…' : 'Sign in'}
         </button>
 
         {SHOW_DEMO_LOGINS && (
@@ -69,16 +62,20 @@ export default function Login() {
             <div className="demo-buttons">
               {DEMO_ACCOUNTS.map((account) => (
                 <button
-                  key={account.role}
+                  key={account.email}
                   type="button"
                   className={`chip role-${account.role}`}
-                  disabled={busy}
-                  onClick={() => signIn(account.email, DEMO_PASSWORD)}
+                  disabled={isSubmitting}
+                  onClick={() => signIn({ email: account.email, password: DEMO_PASSWORD })}
                 >
-                  {ROLE_LABELS[account.role]}
+                  {account.label}
                 </button>
               ))}
             </div>
+            <p className="muted small">
+              The visitor must choose a new password at first sign-in, after which this button stops working. Run{' '}
+              <code>npm run seed</code> to reset it.
+            </p>
           </div>
         )}
       </form>
