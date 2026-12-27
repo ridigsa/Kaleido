@@ -29,6 +29,9 @@ const PG_ERRORS = {
   '23503': [409, 'missing_reference', 'A referenced record does not exist'],
   '23514': [422, 'rule_violation', 'That breaks a data rule'],
   '22P02': [400, 'bad_input', 'A value has the wrong format'],
+  // Only reached once withTransaction has used up its retries.
+  '40001': [503, 'try_again', 'The server was busy with a conflicting change. Try again.'],
+  '40P01': [503, 'try_again', 'The server was busy with a conflicting change. Try again.'],
 };
 
 function send(res, status, code, message, details) {
