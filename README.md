@@ -24,8 +24,9 @@ npm install
 # 2. Create the server config (then put a long random value in JWT_SECRET)
 cp server/.env.example server/.env
 
-# 3. Start Postgres. The schema is applied automatically the first time.
+# 3. Start Postgres and build the database from the migrations
 npm run db:up
+npm run db:migrate
 
 # 4. Create the demo accounts
 npm run seed
@@ -36,7 +37,7 @@ npm run dev
 
 Open http://localhost:5173 and use one of the demo account buttons.
 
-To wipe the database and start clean at any time: `npm run db:reset` (drops all data, re-applies `schema.sql`, re-seeds).
+To wipe the database and start clean at any time: `npm run db:reset` (drops all data, re-applies every migration, re-seeds).
 
 ### Demo accounts
 
@@ -70,7 +71,8 @@ Run from the repository root.
 | --- | --- |
 | `npm run dev` | API with auto-reload and the Vite dev server, side by side |
 | `npm run db:up` / `db:down` | Start / stop the Postgres container |
-| `npm run db:reset` | Drop everything, re-apply the schema, re-seed (dev only) |
+| `npm run db:migrate` | Apply any migrations not yet applied (see "Changing the database") |
+| `npm run db:reset` | Drop everything, re-apply every migration, re-seed (dev only) |
 | `npm run seed` | Create or reset the demo accounts and rooms (safe to re-run) |
 | `npm test` | Run every test below, one file after another |
 | `npm run test:race` | Fire parallel redeems, payments and approvals at the API and check that nothing is spent or booked twice (see below) |
@@ -83,11 +85,13 @@ Run from the repository root.
 docker-compose.yml        Postgres 17 for local development
 docs/psql-booking-demo.md Walkthrough: watch the overlap rule work by hand in psql
 server/
-  db/schema.sql           The whole database: tables, constraints, triggers
+  db/migrations/          Numbered SQL migrations: tables, constraints, triggers
   scripts/seed.js         Demo users (one per role) and the campus rooms
-  scripts/db-reset.js     Drop, re-apply schema, re-seed
+  scripts/migrate.js      Applies pending migrations; refuses if applied ones changed
+  scripts/db-reset.js     Drop, re-apply every migration, re-seed
   test/race.test.js       Concurrency test: parallel redeems, debits and approvals
   test/booking-overlap.test.js  Two admins approving overlapping bookings at once
+  test/migrate.test.js    Migration runner: order, checksums, rollback, locking
   test/support.js         Shared test setup: in-process API, test users and rooms
   src/
     index.js              Starts the HTTP server
@@ -342,7 +346,7 @@ With the `booking_no_overlap` constraint dropped, both admins got `200` in every
 
 ## How the data stays correct
 
-The rules that protect money and rooms are enforced inside PostgreSQL ([`server/db/schema.sql`](server/db/schema.sql)), so no bug in a route and no race between two requests can break them.
+The rules that protect money and rooms are enforced inside PostgreSQL ([`server/db/migrations/`](server/db/migrations/)), so no bug in a route and no race between two requests can break them.
 
 **Wallets and the ledger**
 - A wallet balance changes only when a row is inserted into `ledger_entries`. A trigger applies the amount to the wallet. A direct `UPDATE` of a balance is rejected.
@@ -378,6 +382,19 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - `token_version` revokes every outstanding token for a user at once (`/api/auth/logout-all`). Deactivating a user locks them out on their next request.
 - Failed logins are rate-limited per IP *and* email, so one shared campus IP doesn't lock everyone out. An unknown email takes as long to reject as a wrong password.
 - Sign-ins, failed sign-ins and session revocations are written to an append-only `audit_log`, which later phases extend to bookings, payments and check-ins.
+
+## Changing the database
+
+The database is built from numbered SQL files in [`server/db/migrations/`](server/db/migrations/), applied in order by `npm run db:migrate`. `0001_initial.sql` is the schema from the first phases; every later change is a new file.
+
+- **To change the schema,** add the next file, for example `0002_add_guest_rsvp.sql`, and run `npm run db:migrate`.
+- **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.
+- **All or nothing:** each file runs in its own transaction together with its `schema_migrations` row, so a migration that fails partway leaves nothing behind. Don't put `BEGIN` or `COMMIT` in a migration file.
+- **One runner at a time:** an advisory lock makes a second runner wait, then find nothing left to do.
+- **Forward only:** to undo a change, write a new migration that reverses it.
+- **Older databases:** one built before migrations existed has tables but no `schema_migrations`. The runner refuses it and says to run `npm run db:reset` (which deletes all data).
+
+`npm test` includes `test/migrate.test.js`, which checks each of these rules in throwaway databases.
 
 ## Database tables
 

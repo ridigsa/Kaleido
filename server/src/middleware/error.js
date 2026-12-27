@@ -1,6 +1,6 @@
 import { HttpError } from '../lib/errors.js';
 
-// Constraint names from schema.sql that deserve a specific message.
+// Constraint names from the migrations that deserve a specific message.
 const CONSTRAINT_ERRORS = {
   wallet_no_overdraft: [409, 'insufficient_funds', 'Not enough balance in the wallet'],
   booking_no_overlap: [409, 'booking_conflict', 'The room is already booked for an overlapping time slot'],

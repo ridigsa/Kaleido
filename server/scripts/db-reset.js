@@ -1,7 +1,7 @@
-// Drops everything in the public schema, re-applies db/schema.sql and seeds
-// the demo users. Development only: this deletes all data.
+// Drops everything in the public schema, rebuilds it from db/migrations and
+// seeds the demo users and rooms. Development only: this deletes all data.
 import pg from 'pg';
-import { readFile } from 'node:fs/promises';
+import { migrate } from './migrate.js';
 import { seed } from './seed.js';
 
 if (process.env.NODE_ENV === 'production') {
@@ -9,15 +9,14 @@ if (process.env.NODE_ENV === 'production') {
   process.exit(1);
 }
 
-const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await client.connect();
 
 try {
   console.log('Dropping and recreating schema "public"...');
   await client.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
-  console.log('Applying db/schema.sql...');
-  await client.query(schema);
+  console.log('Applying migrations:');
+  await migrate(client, { log: (line) => console.log(`  ${line}`) });
   console.log('Seeding demo users and rooms:');
   await client.query('BEGIN');
   await seed(client);

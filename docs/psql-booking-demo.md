@@ -224,6 +224,6 @@ Run this before repeating step 3. Otherwise the new request A clashes with the A
 
 **What if two admins approve overlapping requests at the same instant?** The second approval waits for the first transaction to finish, then fails with the same error as in step 3. `npm run test:overlap` proves this on two database connections. The API also makes approvals for one room take turns on a lock on the room row, so the loser gets a clean `409` instead of a database deadlock.
 
-**Can someone bypass the API and write to the database directly?** Step 2 and step 3 are exactly that, and the rules still hold. They live in the database (`server/db/schema.sql`), not only in the API.
+**Can someone bypass the API and write to the database directly?** Step 2 and step 3 are exactly that, and the rules still hold. They live in the database (the migrations in `server/db/migrations/`), not only in the API.
 
 **What does the club see when it loses?** `409 booking_conflict`, with `details.conflictsWith` naming the approved booking that holds the slot. Their request stays pending.
