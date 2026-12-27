@@ -21,21 +21,33 @@ export function refuseProduction(name) {
 
 /**
  * Starts createApp() on 127.0.0.1 with a free port. Returns api(path, options)
- * for real HTTP calls ({ status, body } back) and close() to stop the server
- * and the database pool.
+ * for real HTTP calls ({ status, body, headers } back) and close() to stop
+ * the server and the database pool. `body` is sent as JSON; `raw` is a
+ * Buffer sent as it is, with the Content-Type given in `headers`. JSON
+ * responses come back parsed, anything else as a Buffer.
  */
 export async function startApi() {
   const server = createApp().listen(0, '127.0.0.1');
   await once(server, 'listening');
   const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
 
-  async function api(path, { token, body, method = body ? 'POST' : 'GET', headers = {} } = {}) {
+  async function api(path, { token, body, raw, method = body || raw ? 'POST' : 'GET', headers = {} } = {}) {
     const res = await fetch(baseUrl + path, {
       method,
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers },
-      body: body && JSON.stringify(body),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(raw ? {} : { 'Content-Type': 'application/json' }),
+        ...headers,
+      },
+      body: raw ?? (body && JSON.stringify(body)),
     });
-    return { status: res.status, body: res.status === 204 ? null : await res.json() };
+    return { status: res.status, body: await readBody(res), headers: res.headers };
+  }
+
+  async function readBody(res) {
+    if (res.status === 204 || res.status === 304) return null;
+    if (res.headers.get('content-type')?.includes('application/json')) return res.json();
+    return Buffer.from(await res.arrayBuffer());
   }
 
   async function close() {

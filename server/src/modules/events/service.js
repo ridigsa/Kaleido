@@ -1,0 +1,504 @@
+// Business rules for events, registrations, passes and check-ins. The hard
+// guarantees (seat limits, one registration per slot, slots inside approved
+// bookings, one check-in per day) live in the database (0003_events.sql);
+// this layer decides who may do what and turns outcomes into clear errors.
+
+import { pool, withTransaction } from '../../db.js';
+import { audit } from '../../lib/audit.js';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../lib/errors.js';
+import { readPassToken, sameNonce, signPassToken } from './pass-token.js';
+import { detectPosterType } from './poster.js';
+import * as repo from './repository.js';
+
+/** Organisers are warned once a slot is this full, so they can book a bigger room. */
+export const NEARLY_FULL_PERCENT = 95;
+
+export function isNearlyFull({ registered_count: registered, capacity }) {
+  return registered * 100 >= capacity * NEARLY_FULL_PERCENT;
+}
+
+const FEST_CLOCK = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+const festTime = (date) => FEST_CLOCK.format(date);
+
+/** The host of the event, or an admin. */
+export function canManage(user, hostId) {
+  return user.role === 'admin' || user.id === hostId;
+}
+
+function assertCanManage(user, event) {
+  if (!canManage(user, event.host_id)) {
+    throw new ForbiddenError('Only the club or department hosting this event, or an admin, can do this', {
+      code: 'not_event_host',
+    });
+  }
+}
+
+const eventNotFound = () => new NotFoundError('Event not found', { code: 'event_not_found' });
+const slotNotFound = () => new NotFoundError('Slot not found', { code: 'slot_not_found' });
+const passNotFound = () => new NotFoundError('Pass not found', { code: 'pass_not_found' });
+
+// ---------------------------------------------------------------------------
+// Browsing
+// ---------------------------------------------------------------------------
+
+/**
+ * Attendees see events with a slot that hasn't ended (or any slot in the
+ * chosen dates). Organisers asking for `mine` see all their own events,
+ * including past ones and ones without slots yet.
+ */
+export async function listEvents({ user, q, from, to, sort, page, pageSize, mine }) {
+  const useDates = !mine || Boolean(from || to);
+  const rows = await repo.listEvents(pool, {
+    search: q || null,
+    hostId: mine ? user.id : null,
+    slotsBetween: useDates ? { from: from ?? (mine ? null : new Date()), to: to ?? null } : null,
+    sort,
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+  });
+  return { rows, total: rows[0]?.total ?? 0 };
+}
+
+/** The event page: details and slots, plus organiser-only numbers for the host and admins. */
+export async function getEvent({ user, eventId }, db = pool) {
+  const event = await repo.findEvent(db, eventId);
+  if (!event) throw eventNotFound();
+  const slots = await repo.listSlots(db, eventId, user.id);
+  return { event, slots, organiserView: canManage(user, event.host_id) };
+}
+
+export async function getPoster({ eventId }) {
+  const poster = await repo.findPoster(pool, eventId);
+  if (!poster) throw new NotFoundError('This event has no poster', { code: 'poster_not_found' });
+  return poster;
+}
+
+// ---------------------------------------------------------------------------
+// Organising
+// ---------------------------------------------------------------------------
+
+/**
+ * Creates the event and its slots in one transaction: if any slot is refused
+ * (no approved booking of the host's, overlap), nothing is created. Clubs
+ * and departments host their own events; an admin names the host.
+ */
+export async function createEvent({ user, input, req }) {
+  const hostId = hostFor(user, input.hostId);
+  return withTransaction(async (client) => {
+    const eventId = await repo.insertEvent(client, { ...input, hostId });
+    for (const slot of input.slots) await repo.insertSlot(client, eventId, slot);
+    await audit(client, {
+      actor: user,
+      action: 'event.create',
+      entityType: 'event',
+      entityId: eventId,
+      details: {
+        after: {
+          hostId,
+          title: input.title,
+          feePaise: input.feePaise,
+          studentPasses: input.studentPasses,
+          slots: input.slots,
+        },
+      },
+      req,
+    });
+    return getEvent({ user, eventId }, client);
+  });
+}
+
+function hostFor(user, requestedHostId) {
+  if (user.role === 'admin') {
+    if (!requestedHostId) {
+      throw new ValidationError('Invalid request', {
+        details: [{ path: 'hostId', message: 'Name the club or department hosting this event' }],
+      });
+    }
+    return requestedHostId;
+  }
+  if (requestedHostId && requestedHostId !== user.id) {
+    throw new ForbiddenError('Clubs and departments create events for themselves', { code: 'not_event_host' });
+  }
+  return user.id;
+}
+
+const EVENT_AUDIT_FIELDS = { title: 'title', details: 'details', feePaise: 'fee_paise', studentPasses: 'student_passes' };
+
+/**
+ * Edits the title, details, fee or student-pass setting. The event row is
+ * locked first, so a registration in flight finishes before the "anyone
+ * registered?" check runs; the database refuses the change either way.
+ */
+export async function updateEvent({ user, eventId, changes, req }) {
+  return withTransaction(async (client) => {
+    const before = await repo.findEvent(client, eventId, { lock: 'UPDATE' });
+    if (!before) throw eventNotFound();
+    assertCanManage(user, before);
+
+    const settingsChange =
+      ('feePaise' in changes && changes.feePaise !== before.fee_paise) ||
+      ('studentPasses' in changes && changes.studentPasses !== before.student_passes);
+    if (settingsChange && before.has_registrations) {
+      throw new ConflictError(
+        'People have already registered, so the fee and the student pass setting can no longer change',
+        { code: 'event_settings_locked' },
+      );
+    }
+
+    await repo.updateEvent(client, eventId, changes);
+    await audit(client, {
+      actor: user,
+      action: 'event.update',
+      entityType: 'event',
+      entityId: eventId,
+      details: {
+        before: Object.fromEntries(Object.keys(changes).map((key) => [key, before[EVENT_AUDIT_FIELDS[key]]])),
+        after: changes,
+      },
+      req,
+    });
+    return getEvent({ user, eventId }, client);
+  });
+}
+
+/** Stores the poster after checking that the bytes really are the declared image type. */
+export async function savePoster({ user, eventId, declaredType, bytes, req }) {
+  const actualType = Buffer.isBuffer(bytes) && bytes.length > 0 ? detectPosterType(bytes) : null;
+  if (!actualType || actualType !== declaredType) {
+    throw new ValidationError('Upload the poster as a JPEG, PNG or WebP image, sent with its own Content-Type', {
+      code: 'poster_type',
+      details: { declaredType: declaredType ?? null, detectedType: actualType },
+    });
+  }
+
+  return withTransaction(async (client) => {
+    const event = await repo.findEvent(client, eventId, { lock: 'SHARE' });
+    if (!event) throw eventNotFound();
+    assertCanManage(user, event);
+    await repo.savePoster(client, { eventId, mimeType: actualType, bytes, uploadedBy: user.id });
+    await audit(client, {
+      actor: user,
+      action: 'event.poster',
+      entityType: 'event',
+      entityId: eventId,
+      details: { mimeType: actualType, bytes: bytes.length },
+      req,
+    });
+    return getEvent({ user, eventId }, client);
+  });
+}
+
+export async function addSlot({ user, eventId, slot, req }) {
+  return withTransaction(async (client) => {
+    const event = await repo.findEvent(client, eventId, { lock: 'SHARE' });
+    if (!event) throw eventNotFound();
+    assertCanManage(user, event);
+    const slotId = await repo.insertSlot(client, eventId, slot);
+    await audit(client, {
+      actor: user,
+      action: 'event.slot_add',
+      entityType: 'event',
+      entityId: eventId,
+      details: { slotId, after: slot },
+      req,
+    });
+    return getEvent({ user, eventId }, client);
+  });
+}
+
+/**
+ * Moves a slot to another approved booking of the host's (a new venue),
+ * changes its time, or both. The database checks the new booking, sets the
+ * capacity from its room, and refuses a room too small for the people
+ * already registered. The old booking stays until the organiser cancels it.
+ */
+export async function updateSlot({ user, eventId, slotId, changes, req }) {
+  return withTransaction(async (client) => {
+    const before = await repo.findSlot(client, eventId, slotId, { lock: true });
+    if (!before) throw slotNotFound();
+    assertCanManage(user, before);
+    if (before.ended) throw new ConflictError('This slot has already ended', { code: 'slot_ended' });
+
+    await repo.updateSlot(client, slotId, changes);
+    const after = await repo.findSlot(client, eventId, slotId);
+    await audit(client, {
+      actor: user,
+      action: changes.bookingId && changes.bookingId !== before.booking_id ? 'event.slot_move' : 'event.slot_update',
+      entityType: 'event',
+      entityId: eventId,
+      details: { slotId, before: slotForAudit(before), after: slotForAudit(after) },
+      req,
+    });
+    return getEvent({ user, eventId }, client);
+  });
+}
+
+function slotForAudit(slot) {
+  return {
+    bookingId: slot.booking_id,
+    room: slot.room_name,
+    capacity: slot.capacity,
+    startsAt: slot.starts_at,
+    endsAt: slot.ends_at,
+  };
+}
+
+/** Removes a slot nobody has registered for. */
+export async function removeSlot({ user, eventId, slotId, req }) {
+  return withTransaction(async (client) => {
+    // FOR UPDATE also makes a registration arriving now wait, then fail.
+    const slot = await repo.findSlot(client, eventId, slotId, { lock: true });
+    if (!slot) throw slotNotFound();
+    assertCanManage(user, slot);
+    if (slot.registered_count > 0) {
+      throw new ConflictError(`${slot.registered_count} people have registered for this slot, so it can't be removed`, {
+        code: 'slot_has_registrations',
+      });
+    }
+    await repo.deleteSlot(client, slotId);
+    await audit(client, {
+      actor: user,
+      action: 'event.slot_remove',
+      entityType: 'event',
+      entityId: eventId,
+      details: { slotId, before: slotForAudit(slot) },
+      req,
+    });
+    return getEvent({ user, eventId }, client);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Attending
+// ---------------------------------------------------------------------------
+
+/**
+ * Registers a student or visitor for a slot. No approval: the seat is taken
+ * at once, or the database refuses with slot_full / already_registered.
+ * A pass comes with it when the rules in 0003 say so.
+ */
+export async function register({ user, eventId, slotId }) {
+  return withTransaction(async (client) => {
+    const slot = await repo.findSlot(client, eventId, slotId);
+    if (!slot) throw slotNotFound();
+    if (slot.ended) throw new ConflictError('This slot has ended', { code: 'registration_closed' });
+
+    const { id } = await repo.insertRegistration(client, slotId, user.id);
+    return withToken(await repo.findRegistration(client, id, user.id));
+  });
+}
+
+/** Everything the user registered for, soonest first, each pass with its QR token. */
+export async function mySchedule({ user }) {
+  return (await repo.listSchedule(pool, user.id)).map(withToken);
+}
+
+/** The holder's own pass with its QR token. Someone else's pass is "not found". */
+export async function myPass({ user, passId }) {
+  const row = await repo.findPassOfHolder(pool, passId, user.id);
+  if (!row) throw passNotFound();
+  return withToken(row);
+}
+
+// The QR is minted from the stored version and nonce, so opening the pass
+// twice shows the same QR, and a reissue changes it.
+function withToken(row) {
+  const token =
+    row.pass_id && row.pass_status === 'active'
+      ? signPassToken({ passId: row.pass_id, version: row.pass_version, nonce: row.pass_nonce, expiresAt: row.ends_at })
+      : null;
+  return { ...row, pass_token: token };
+}
+
+// ---------------------------------------------------------------------------
+// Passes and the gate
+// ---------------------------------------------------------------------------
+
+/** Gate staff look up a pass by the code printed under its QR (their own events only). */
+export async function lookupPass({ user, code }) {
+  const pass = await repo.findPassForGate(pool, { code });
+  if (!pass || !canManage(user, pass.host_id)) throw passNotFound();
+  const checkIn = await repo.findTodaysCheckIn(pool, pass.id, pass.event_id);
+  return { pass, checkIn };
+}
+
+export async function revokePass({ user, passId, reason, req }) {
+  return withTransaction(async (client) => {
+    const pass = await managedPass(client, user, passId);
+    await repo.revokePass(client, passId, { revokedBy: user.id, reason });
+    await audit(client, {
+      actor: user,
+      action: 'pass.revoke',
+      entityType: 'pass',
+      entityId: passId,
+      details: { reason, eventId: pass.event_id, holderId: pass.holder_id },
+      req,
+    });
+    return repo.findPassForGate(client, { passId });
+  });
+}
+
+/** A new QR and code for the same registration; the old ones stop working. */
+export async function reissuePass({ user, passId, req }) {
+  return withTransaction(async (client) => {
+    const pass = await managedPass(client, user, passId);
+    const reissued = await repo.reissuePass(client, passId);
+    await audit(client, {
+      actor: user,
+      action: 'pass.reissue',
+      entityType: 'pass',
+      entityId: passId,
+      details: { fromVersion: pass.version, toVersion: reissued.version, eventId: pass.event_id },
+      req,
+    });
+    return reissued;
+  });
+}
+
+// A pass of the user's own events (or any, for admins), locked for change.
+async function managedPass(client, user, passId) {
+  const pass = await repo.findPassForGate(client, { passId }, { lock: 'UPDATE' });
+  if (!pass || !canManage(user, pass.host_id)) throw passNotFound();
+  if (pass.status === 'revoked') throw passRevoked();
+  return pass;
+}
+
+const passRevoked = () => new ConflictError('This pass has been revoked', { code: 'pass_revoked' });
+const invalidPass = () => new ValidationError('This is not a valid Kaleido pass', { code: 'pass_invalid' });
+
+/**
+ * Checks in the pass in a scanned QR. The signature is checked before the
+ * database is asked anything. Then, holding the pass FOR SHARE (a revoke or
+ * reissue waits until this check-in is done): it must belong to one of the
+ * scanner's events, be active, and carry the current version and nonce.
+ * Every refusal is audited.
+ */
+export async function checkInWithToken({ user, token, gate, req }) {
+  const claims = readPassToken(token);
+  if (!claims) {
+    await audit(pool, {
+      actor: user,
+      action: 'checkin.reject',
+      entityType: 'pass',
+      details: { reason: 'bad_signature', gate, method: 'qr' },
+      req,
+    });
+    throw invalidPass();
+  }
+
+  return settle(
+    await withTransaction(async (client) => {
+      const scan = { client, user, gate, method: 'qr', req };
+      const pass = await repo.findPassForGate(client, { passId: claims.passId }, { lock: 'SHARE' });
+      if (!pass) return refuse(scan, null, 'unknown_pass', invalidPass());
+      if (!canManage(user, pass.host_id)) {
+        return refuse(scan, pass, 'other_organiser', new ForbiddenError(
+          'This pass is for an event run by another organiser', { code: 'not_your_event' },
+        ));
+      }
+      if (pass.status === 'revoked') return refuse(scan, pass, 'revoked', passRevoked());
+      if (claims.version !== pass.version || !sameNonce(claims.nonce, pass.nonce)) {
+        return refuse(scan, pass, 'superseded', new ConflictError(
+          'This QR has been replaced by a newer one. Ask the holder to open their pass again',
+          { code: 'pass_superseded' },
+        ));
+      }
+      if (claims.expiresAt <= new Date()) return refuse(scan, pass, 'expired', passExpired());
+      return admit(scan, pass);
+    }),
+  );
+}
+
+/** The fallback when a QR won't scan: the code printed under it, typed by gate staff. */
+export async function checkInWithCode({ user, code, gate, req }) {
+  return settle(
+    await withTransaction(async (client) => {
+      const scan = { client, user, gate, method: 'code', req };
+      const pass = await repo.findPassForGate(client, { code }, { lock: 'SHARE' });
+      if (!pass || !canManage(user, pass.host_id)) {
+        return refuse(scan, null, 'unknown_code', new NotFoundError('No pass with that code for your events', {
+          code: 'pass_not_found',
+        }));
+      }
+      if (pass.status === 'revoked') return refuse(scan, pass, 'revoked', passRevoked());
+      return admit(scan, pass);
+    }),
+  );
+}
+
+const passExpired = () => new ConflictError('This pass is for a slot that has ended', { code: 'pass_expired' });
+
+// Check-in opens 3 hours before the slot and closes when it ends. The insert
+// either records the check-in or finds today's earlier one.
+async function admit(scan, pass) {
+  const { client, user, gate, method, req } = scan;
+  if (pass.too_early) {
+    const opensAt = new Date(pass.starts_at.getTime() - 3 * 3_600_000);
+    return refuse(scan, pass, 'too_early', new ConflictError(`Check-in for this slot opens at ${festTime(opensAt)}`, {
+      code: 'check_in_not_open',
+      details: { opensAt },
+    }));
+  }
+  if (pass.ended) return refuse(scan, pass, 'expired', passExpired());
+
+  const checkIn = await repo.insertCheckIn(client, { passId: pass.id, gate, method, checkedInBy: user.id });
+  if (!checkIn) {
+    const earlier = await repo.findTodaysCheckIn(client, pass.id, pass.event_id);
+    return refuse(scan, pass, 'already_checked_in', new ConflictError(
+      `Already checked in at ${festTime(earlier.checked_in_at)} by ${earlier.gate}`,
+      {
+        code: 'already_checked_in',
+        details: { checkedInAt: earlier.checked_in_at, gate: earlier.gate, checkedInBy: earlier.checked_in_by_name },
+      },
+    ));
+  }
+
+  await audit(client, {
+    actor: user,
+    action: 'checkin.accept',
+    entityType: 'pass',
+    entityId: pass.id,
+    details: { eventId: pass.event_id, slotId: pass.slot_id, gate, method },
+    req,
+  });
+  return { pass, checkIn };
+}
+
+// The refusal is audited inside the transaction, which then commits; the
+// error is thrown afterwards by settle(), so the audit row is kept.
+async function refuse({ client, user, gate, method, req }, pass, reason, error) {
+  await audit(client, {
+    actor: user,
+    action: 'checkin.reject',
+    entityType: 'pass',
+    entityId: pass?.id,
+    details: { reason, gate, method, eventId: pass?.event_id ?? null },
+    req,
+  });
+  return { refused: error };
+}
+
+function settle(outcome) {
+  if (outcome.refused) throw outcome.refused;
+  return outcome;
+}
+
+// ---------------------------------------------------------------------------
+// Footfall (host and admins only)
+// ---------------------------------------------------------------------------
+
+/** Footfall = pass holders who checked in + people registered without a pass. */
+export async function footfall({ user, eventId }) {
+  const event = await repo.findEvent(pool, eventId);
+  if (!event) throw eventNotFound();
+  if (!canManage(user, event.host_id)) {
+    throw new ForbiddenError('Only the organiser and admins can see footfall', { code: 'not_event_host' });
+  }
+  const [slots, hours] = await Promise.all([repo.footfallBySlot(pool, eventId), repo.footfallByHour(pool, eventId)]);
+  return { event, slots, hours };
+}

@@ -1,0 +1,58 @@
+// HTTP wiring only: paths, who may call them, rate limits and body parsers.
+
+import express, { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import { authenticate, requirePermission } from '../../middleware/auth.js';
+import * as controller from './controller.js';
+import { POSTER_MAX_BYTES, POSTER_TYPES } from './poster.js';
+
+// Limits per signed-in account. Scanning QRs is quick work at a busy gate;
+// typed codes are short enough to guess, so they get a much lower limit.
+function perAccountLimit(name, limit, message) {
+  return rateLimit({
+    windowMs: 60_000,
+    limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `${name}|${req.user.id}`,
+    handler: (req, res) => res.status(429).json({ error: { code: 'too_many_requests', message } }),
+  });
+}
+
+const scanLimit = perAccountLimit('check-in', 120, 'Too many scans from this account. Wait a minute and try again.');
+const codeLimit = perAccountLimit('pass-code', 30, 'Too many pass codes tried. Wait a minute and try again.');
+
+// The poster arrives as the raw image bytes, sent with its own Content-Type.
+const posterBody = express.raw({ type: POSTER_TYPES, limit: POSTER_MAX_BYTES });
+
+export const eventsRouter = Router();
+eventsRouter.use(authenticate);
+
+eventsRouter.get('/', requirePermission('event:read'), controller.listEvents);
+eventsRouter.post('/', requirePermission('event:manage'), controller.createEvent);
+// Before /:id, which would otherwise read "schedule" as an event id.
+eventsRouter.get('/schedule', requirePermission('event:register'), controller.mySchedule);
+eventsRouter.get('/:id', requirePermission('event:read'), controller.getEvent);
+eventsRouter.patch('/:id', requirePermission('event:manage'), controller.updateEvent);
+eventsRouter.get('/:id/poster', requirePermission('event:read'), controller.getPoster);
+eventsRouter.put('/:id/poster', requirePermission('event:manage'), posterBody, controller.savePoster);
+eventsRouter.get('/:id/footfall', requirePermission('event:manage'), controller.footfall);
+eventsRouter.post('/:id/slots', requirePermission('event:manage'), controller.addSlot);
+eventsRouter.patch('/:id/slots/:slotId', requirePermission('event:manage'), controller.updateSlot);
+eventsRouter.delete('/:id/slots/:slotId', requirePermission('event:manage'), controller.removeSlot);
+eventsRouter.post('/:id/slots/:slotId/register', requirePermission('event:register'), controller.register);
+
+export const passesRouter = Router();
+passesRouter.use(authenticate);
+
+// Before /:id, which would otherwise read "lookup" as a pass id.
+passesRouter.get('/lookup', requirePermission('checkin:scan'), codeLimit, controller.lookupPass);
+passesRouter.get('/:id', requirePermission('event:register'), controller.myPass);
+passesRouter.post('/:id/revoke', requirePermission('pass:manage'), controller.revokePass);
+passesRouter.post('/:id/reissue', requirePermission('pass:manage'), controller.reissuePass);
+
+export const checkInsRouter = Router();
+checkInsRouter.use(authenticate, requirePermission('checkin:scan'));
+
+checkInsRouter.post('/', scanLimit, controller.checkIn);
+checkInsRouter.post('/by-code', codeLimit, controller.checkInByCode);

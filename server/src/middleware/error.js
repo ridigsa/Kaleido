@@ -1,11 +1,25 @@
 import { HttpError } from '../lib/errors.js';
 
-// Constraint names from the migrations that deserve a specific message.
+// Constraint names from the migrations that deserve a specific message. A
+// null message passes on the database's own: the triggers in 0003 raise
+// errors written for people, with the numbers in them.
 const CONSTRAINT_ERRORS = {
   wallet_no_overdraft: [409, 'insufficient_funds', 'Not enough balance in the wallet'],
   booking_no_overlap: [409, 'booking_conflict', 'The room is already booked for an overlapping time slot'],
   users_email_key: [409, 'email_taken', 'An account with that email already exists'],
   rooms_name_key: [409, 'room_name_taken', 'A room with that name already exists'],
+  registrations_one_per_slot: [409, 'already_registered', 'You are already registered for this slot'],
+  event_slot_not_overfull: [409, 'slot_full', 'This slot is full'],
+  event_slot_no_overlap: [409, 'slot_overlap', 'Another slot in the same room booking overlaps that time'],
+  event_slot_room_too_small: [409, 'room_too_small', null],
+  event_slot_needs_booking: [409, 'booking_not_usable', null],
+  event_slot_time_locked: [409, 'slot_time_locked', null],
+  event_settings_locked: [409, 'event_settings_locked', null],
+  booking_has_event_slots: [409, 'booking_has_slots', null],
+  event_host_is_organiser: [422, 'host_not_organiser', null],
+  registration_attendee_role: [403, 'forbidden', null],
+  pass_revoked_final: [409, 'pass_revoked', null],
+  check_in_pass_active: [409, 'pass_revoked', null],
 };
 
 // Postgres SQLSTATE codes mapped to HTTP responses.
@@ -33,7 +47,7 @@ export function errorHandler(err, req, res, next) {
 
   if (err.constraint && CONSTRAINT_ERRORS[err.constraint]) {
     const [status, code, message] = CONSTRAINT_ERRORS[err.constraint];
-    return send(res, status, code, message);
+    return send(res, status, code, message ?? err.message);
   }
 
   // 23001 is raised by our own triggers (append-only tables, terminal

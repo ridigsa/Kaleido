@@ -1,0 +1,382 @@
+// SQL for events, slots, registrations, passes and check-ins. Every function
+// takes `db`: the pool for a single statement, or a transaction client.
+
+const FEST_TIME_ZONE = 'Asia/Kolkata';
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+const EVENT_COLUMNS = `
+  e.id, e.title, e.details, e.fee_paise, e.student_passes, e.created_at, e.updated_at,
+  h.id AS host_id, h.full_name AS host_name, h.org_name AS host_org, h.org_type AS host_org_type,
+  p.etag AS poster_etag`;
+
+/**
+ * One page of events with their first slot start, last slot end, slot count
+ * and venues. `slotsBetween` keeps events with a slot in [from, to); either
+ * end may be null for open.
+ */
+export async function listEvents(db, { search, hostId, slotsBetween, sort, limit, offset }) {
+  // sort comes from a zod enum ('asc' | 'desc'), never from raw input.
+  const direction = sort === 'desc' ? 'DESC' : 'ASC';
+  const { rows } = await db.query(
+    `SELECT ${EVENT_COLUMNS},
+            s.starts_at, s.ends_at, s.slot_count, s.venues,
+            count(*) OVER () AS total
+       FROM events e
+       JOIN users h ON h.id = e.host_id
+       LEFT JOIN event_posters p ON p.event_id = e.id
+       CROSS JOIN LATERAL (
+         SELECT min(es.starts_at) AS starts_at, max(es.ends_at) AS ends_at, count(es.id)::int AS slot_count,
+                coalesce(array_agg(DISTINCT r.name ORDER BY r.name) FILTER (WHERE r.name IS NOT NULL), '{}') AS venues
+           FROM event_slots es
+           JOIN bookings b ON b.id = es.booking_id
+           JOIN rooms r ON r.id = b.room_id
+          WHERE es.event_id = e.id
+       ) s
+      WHERE ($1::text IS NULL OR e.title ILIKE $1 OR h.org_name ILIKE $1)
+        AND ($2::uuid IS NULL OR e.host_id = $2)
+        AND (NOT $3::boolean OR EXISTS (
+              SELECT 1 FROM event_slots w
+               WHERE w.event_id = e.id
+                 AND w.ends_at > coalesce($4::timestamptz, '-infinity')
+                 AND w.starts_at < coalesce($5::timestamptz, 'infinity')))
+      ORDER BY s.starts_at ${direction} NULLS LAST, e.title, e.id
+      LIMIT $6 OFFSET $7`,
+    [
+      search ? `%${escapeLike(search)}%` : null,
+      hostId ?? null,
+      Boolean(slotsBetween),
+      slotsBetween?.from ?? null,
+      slotsBetween?.to ?? null,
+      limit,
+      offset,
+    ],
+  );
+  return rows;
+}
+
+// Makes the user's text match literally inside an ILIKE pattern.
+function escapeLike(text) {
+  return text.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+/** The event with its host and poster, or null. `lock` is 'UPDATE' or 'SHARE'. */
+export async function findEvent(db, eventId, { lock } = {}) {
+  const { rows } = await db.query(
+    `SELECT ${EVENT_COLUMNS},
+            EXISTS (SELECT 1 FROM registrations r JOIN event_slots s ON s.id = r.slot_id
+                     WHERE s.event_id = e.id) AS has_registrations
+       FROM events e
+       JOIN users h ON h.id = e.host_id
+       LEFT JOIN event_posters p ON p.event_id = e.id
+      WHERE e.id = $1
+      ${lock ? `FOR ${lock === 'UPDATE' ? 'UPDATE' : 'SHARE'} OF e` : ''}`,
+    [eventId],
+  );
+  return rows[0] ?? null;
+}
+
+export async function insertEvent(db, { hostId, title, details, feePaise, studentPasses }) {
+  const { rows } = await db.query(
+    `INSERT INTO events (host_id, title, details, fee_paise, student_passes)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id`,
+    [hostId, title, details, feePaise, studentPasses],
+  );
+  return rows[0].id;
+}
+
+const EVENT_FIELDS = Object.freeze({
+  title: 'title',
+  details: 'details',
+  feePaise: 'fee_paise',
+  studentPasses: 'student_passes',
+});
+
+/** Applies the given fields (keys of EVENT_FIELDS) to the event. */
+export async function updateEvent(db, eventId, changes) {
+  const fields = Object.keys(changes).filter((key) => key in EVENT_FIELDS);
+  const assignments = fields.map((key, i) => `${EVENT_FIELDS[key]} = $${i + 2}`);
+  await db.query(`UPDATE events SET ${assignments.join(', ')} WHERE id = $1`, [
+    eventId,
+    ...fields.map((key) => changes[key]),
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Posters
+// ---------------------------------------------------------------------------
+
+export async function savePoster(db, { eventId, mimeType, bytes, uploadedBy }) {
+  await db.query(
+    `INSERT INTO event_posters (event_id, mime_type, bytes, uploaded_by)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (event_id) DO UPDATE
+       SET mime_type = EXCLUDED.mime_type, bytes = EXCLUDED.bytes, uploaded_by = EXCLUDED.uploaded_by`,
+    [eventId, mimeType, bytes, uploadedBy],
+  );
+}
+
+export async function findPoster(db, eventId) {
+  const { rows } = await db.query(
+    'SELECT mime_type, bytes, etag, updated_at FROM event_posters WHERE event_id = $1',
+    [eventId],
+  );
+  return rows[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Slots
+// ---------------------------------------------------------------------------
+
+const SLOT_COLUMNS = `
+  s.id, s.event_id, s.booking_id, s.starts_at, s.ends_at, s.capacity, s.registered_count,
+  s.ends_at <= now() AS ended,
+  r.id AS room_id, r.name AS room_name, r.building AS room_building`;
+
+const SLOT_FROM = `
+  FROM event_slots s
+  JOIN bookings b ON b.id = s.booking_id
+  JOIN rooms r ON r.id = b.room_id`;
+
+/** An event's slots in time order, each saying whether viewerId registered for it. */
+export async function listSlots(db, eventId, viewerId) {
+  const { rows } = await db.query(
+    `SELECT ${SLOT_COLUMNS},
+            EXISTS (SELECT 1 FROM registrations x WHERE x.slot_id = s.id AND x.user_id = $2) AS viewer_registered
+       ${SLOT_FROM}
+      WHERE s.event_id = $1
+      ORDER BY s.starts_at, s.id`,
+    [eventId, viewerId],
+  );
+  return rows;
+}
+
+/** One slot of an event, with its event's host. `lock: true` holds the slot row FOR UPDATE. */
+export async function findSlot(db, eventId, slotId, { lock = false } = {}) {
+  const { rows } = await db.query(
+    `SELECT ${SLOT_COLUMNS}, e.host_id
+       ${SLOT_FROM}
+       JOIN events e ON e.id = s.event_id
+      WHERE s.id = $2 AND s.event_id = $1
+      ${lock ? 'FOR UPDATE OF s' : ''}`,
+    [eventId, slotId],
+  );
+  return rows[0] ?? null;
+}
+
+export async function insertSlot(db, eventId, { bookingId, startsAt, endsAt }) {
+  const { rows } = await db.query(
+    `INSERT INTO event_slots (event_id, booking_id, starts_at, ends_at)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id`,
+    [eventId, bookingId, startsAt, endsAt],
+  );
+  return rows[0].id;
+}
+
+/** Moves a slot to another booking and/or time. Capacity follows the room (see event_slots_guard). */
+export async function updateSlot(db, slotId, { bookingId, startsAt, endsAt }) {
+  await db.query(
+    `UPDATE event_slots
+        SET booking_id = coalesce($2, booking_id),
+            starts_at  = coalesce($3, starts_at),
+            ends_at    = coalesce($4, ends_at)
+      WHERE id = $1`,
+    [slotId, bookingId ?? null, startsAt ?? null, endsAt ?? null],
+  );
+}
+
+export async function deleteSlot(db, slotId) {
+  await db.query('DELETE FROM event_slots WHERE id = $1', [slotId]);
+}
+
+// ---------------------------------------------------------------------------
+// Registrations and the attendee's own view
+// ---------------------------------------------------------------------------
+
+/** Registers the user. The database decides with_pass, takes the seat and issues any pass. */
+export async function insertRegistration(db, slotId, userId) {
+  const { rows } = await db.query(
+    `INSERT INTO registrations (slot_id, user_id) VALUES ($1, $2)
+     RETURNING id, slot_id, with_pass, created_at`,
+    [slotId, userId],
+  );
+  return rows[0];
+}
+
+const ATTENDEE_COLUMNS = `
+  x.id AS registration_id, x.created_at AS registered_at, x.with_pass,
+  s.id AS slot_id, s.starts_at, s.ends_at, s.ends_at <= now() AS ended,
+  e.id AS event_id, e.title AS event_title,
+  h.full_name AS host_name, h.org_name AS host_org,
+  r.name AS room_name, r.building AS room_building,
+  p.id AS pass_id, p.code AS pass_code, p.version AS pass_version, p.nonce AS pass_nonce,
+  p.status AS pass_status`;
+
+const ATTENDEE_FROM = `
+  FROM registrations x
+  JOIN event_slots s ON s.id = x.slot_id
+  JOIN events e ON e.id = s.event_id
+  JOIN users h ON h.id = e.host_id
+  JOIN bookings b ON b.id = s.booking_id
+  JOIN rooms r ON r.id = b.room_id
+  LEFT JOIN passes p ON p.registration_id = x.id`;
+
+/** Everything the user registered for, in time order. */
+export async function listSchedule(db, userId) {
+  const { rows } = await db.query(
+    `SELECT ${ATTENDEE_COLUMNS} ${ATTENDEE_FROM}
+      WHERE x.user_id = $1
+      ORDER BY s.starts_at, e.title, s.id`,
+    [userId],
+  );
+  return rows;
+}
+
+/** One registration of the user's, with its pass if any. */
+export async function findRegistration(db, registrationId, userId) {
+  const { rows } = await db.query(
+    `SELECT ${ATTENDEE_COLUMNS} ${ATTENDEE_FROM} WHERE x.id = $1 AND x.user_id = $2`,
+    [registrationId, userId],
+  );
+  return rows[0] ?? null;
+}
+
+/** The pass, if it belongs to this user. Anyone else's pass is simply not found. */
+export async function findPassOfHolder(db, passId, userId) {
+  const { rows } = await db.query(
+    `SELECT ${ATTENDEE_COLUMNS} ${ATTENDEE_FROM} WHERE p.id = $1 AND x.user_id = $2`,
+    [passId, userId],
+  );
+  return rows[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Passes at the gate
+// ---------------------------------------------------------------------------
+
+/**
+ * A pass by id or by code, with what the gate needs: holder, event, host,
+ * slot and whether check-in is open. `lock` is 'SHARE' (check-in: a revoke
+ * or reissue waits until this check-in is done) or 'UPDATE' (revoke, reissue).
+ */
+export async function findPassForGate(db, { passId, code }, { lock } = {}) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.code, p.version, p.nonce, p.status, p.revoked_at, p.revoke_reason,
+            u.id AS holder_id, u.full_name AS holder_name, u.role AS holder_role,
+            s.id AS slot_id, s.starts_at, s.ends_at,
+            now() < s.starts_at - interval '3 hours' AS too_early,
+            now() >= s.ends_at AS ended,
+            e.id AS event_id, e.title AS event_title, e.host_id
+       FROM passes p
+       JOIN registrations x ON x.id = p.registration_id
+       JOIN users u ON u.id = x.user_id
+       JOIN event_slots s ON s.id = x.slot_id
+       JOIN events e ON e.id = s.event_id
+      WHERE ${passId ? 'p.id = $1' : 'p.code = $1'}
+      ${lock ? `FOR ${lock === 'UPDATE' ? 'UPDATE' : 'SHARE'} OF p` : ''}`,
+    [passId ?? code],
+  );
+  return rows[0] ?? null;
+}
+
+export async function revokePass(db, passId, { revokedBy, reason }) {
+  await db.query(
+    `UPDATE passes SET status = 'revoked', revoked_by = $2, revoked_at = now(), revoke_reason = $3
+      WHERE id = $1`,
+    [passId, revokedBy, reason],
+  );
+}
+
+/** A new version, nonce and code: every QR and code shown before stops working. */
+export async function reissuePass(db, passId) {
+  const { rows } = await db.query(
+    `UPDATE passes
+        SET version = version + 1, nonce = new_pass_nonce(), code = new_pass_code(), reissued_at = now()
+      WHERE id = $1
+      RETURNING id, version, status, reissued_at`,
+    [passId],
+  );
+  return rows[0];
+}
+
+/**
+ * Records the check-in, or returns null if this pass already checked in to
+ * this event today. The UNIQUE constraint decides, so two gates scanning the
+ * same pass at the same moment can't both succeed: the second waits for the
+ * first to commit, then finds the row.
+ */
+export async function insertCheckIn(db, { passId, gate, method, checkedInBy }) {
+  const { rows } = await db.query(
+    `INSERT INTO check_ins (pass_id, gate, method, checked_in_by)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT ON CONSTRAINT check_ins_once_per_day DO NOTHING
+     RETURNING id, checked_in_at, gate, method`,
+    [passId, gate, method, checkedInBy],
+  );
+  return rows[0] ?? null;
+}
+
+/** Today's check-in for this pass and event (campus calendar), with who scanned it. */
+export async function findTodaysCheckIn(db, passId, eventId) {
+  const { rows } = await db.query(
+    `SELECT c.id, c.checked_in_at, c.gate, c.method, u.full_name AS checked_in_by_name
+       FROM check_ins c
+       JOIN users u ON u.id = c.checked_in_by
+      WHERE c.pass_id = $1 AND c.event_id = $2
+        AND c.checked_in_on = (now() AT TIME ZONE '${FEST_TIME_ZONE}')::date`,
+    [passId, eventId],
+  );
+  return rows[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Footfall
+// ---------------------------------------------------------------------------
+
+/**
+ * Per slot: pass holders who checked in (each counted once), and people
+ * registered without a pass, who are counted as attending.
+ */
+export async function footfallBySlot(db, eventId) {
+  const { rows } = await db.query(
+    `SELECT s.id, s.starts_at, s.ends_at, s.capacity, s.registered_count, r.name AS room_name,
+            (SELECT count(DISTINCT c.pass_id) FROM check_ins c WHERE c.slot_id = s.id)::int AS checked_in,
+            (SELECT count(*) FROM registrations x WHERE x.slot_id = s.id AND NOT x.with_pass)::int AS without_pass
+       ${SLOT_FROM}
+      WHERE s.event_id = $1
+      ORDER BY s.starts_at, s.id`,
+    [eventId],
+  );
+  return rows;
+}
+
+/**
+ * By campus-clock hour: check-ins at the hour they happened, registrations
+ * without a pass at their slot's start hour. (IST is UTC+5:30, so hours
+ * must be cut in IST, not UTC.)
+ */
+export async function footfallByHour(db, eventId) {
+  const { rows } = await db.query(
+    `SELECT hour, sum(checked_in)::int AS checked_in, sum(without_pass)::int AS without_pass
+       FROM (
+         SELECT date_trunc('hour', c.checked_in_at, '${FEST_TIME_ZONE}') AS hour, count(*) AS checked_in, 0 AS without_pass
+           FROM check_ins c
+          WHERE c.event_id = $1
+          GROUP BY 1
+         UNION ALL
+         SELECT date_trunc('hour', s.starts_at, '${FEST_TIME_ZONE}'), 0, count(*)
+           FROM registrations x
+           JOIN event_slots s ON s.id = x.slot_id
+          WHERE s.event_id = $1 AND NOT x.with_pass
+          GROUP BY 1
+       ) counts
+      GROUP BY hour
+      ORDER BY hour`,
+    [eventId],
+  );
+  return rows;
+}

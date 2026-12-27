@@ -1,0 +1,287 @@
+// Parses and validates each request, calls the service, and shapes the JSON
+// that goes back. Only the fields listed here leave the server; pass nonces,
+// for one, never do.
+
+import { parseOr400 } from '../../lib/errors.js';
+import * as schemas from './schemas.js';
+import * as service from './service.js';
+
+// ---------------------------------------------------------------------------
+// Handlers
+// ---------------------------------------------------------------------------
+
+export async function listEvents(req, res) {
+  const query = parseOr400(schemas.listEventsQuery, req.query);
+  const { rows, total } = await service.listEvents({ user: req.user, ...query });
+  res.json({
+    events: rows.map(toEventCard),
+    page: query.page,
+    pageSize: query.pageSize,
+    total,
+  });
+}
+
+export async function getEvent(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  res.json(toEventPage(await service.getEvent({ user: req.user, eventId: id })));
+}
+
+export async function createEvent(req, res) {
+  const input = parseOr400(schemas.createEventBody, req.body);
+  res.status(201).json(toEventPage(await service.createEvent({ user: req.user, input, req })));
+}
+
+export async function updateEvent(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const changes = parseOr400(schemas.updateEventBody, req.body);
+  res.json(toEventPage(await service.updateEvent({ user: req.user, eventId: id, changes, req })));
+}
+
+export async function getPoster(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const poster = await service.getPoster({ eventId: id });
+  res.set({
+    'Content-Type': poster.mime_type,
+    'Cache-Control': 'private, max-age=300',
+    ETag: `"${poster.etag}"`,
+    'Last-Modified': poster.updated_at.toUTCString(),
+  });
+  if (req.fresh) return res.status(304).end();
+  res.send(poster.bytes);
+}
+
+export async function savePoster(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const page = await service.savePoster({
+    user: req.user,
+    eventId: id,
+    declaredType: req.get('content-type')?.split(';')[0].trim().toLowerCase(),
+    bytes: req.body,
+    req,
+  });
+  res.json(toEventPage(page));
+}
+
+export async function addSlot(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const slot = parseOr400(schemas.addSlotBody, req.body);
+  res.status(201).json(toEventPage(await service.addSlot({ user: req.user, eventId: id, slot, req })));
+}
+
+export async function updateSlot(req, res) {
+  const { id, slotId } = parseOr400(schemas.slotParams, req.params);
+  const changes = parseOr400(schemas.updateSlotBody, req.body);
+  res.json(toEventPage(await service.updateSlot({ user: req.user, eventId: id, slotId, changes, req })));
+}
+
+export async function removeSlot(req, res) {
+  const { id, slotId } = parseOr400(schemas.slotParams, req.params);
+  res.json(toEventPage(await service.removeSlot({ user: req.user, eventId: id, slotId, req })));
+}
+
+export async function register(req, res) {
+  const { id, slotId } = parseOr400(schemas.slotParams, req.params);
+  res.status(201).json(toRegistration(await service.register({ user: req.user, eventId: id, slotId })));
+}
+
+export async function mySchedule(req, res) {
+  const rows = await service.mySchedule({ user: req.user });
+  res.json({ registrations: rows.map(toRegistration) });
+}
+
+export async function myPass(req, res) {
+  const { id } = parseOr400(schemas.passParams, req.params);
+  res.json(toRegistration(await service.myPass({ user: req.user, passId: id })));
+}
+
+export async function lookupPass(req, res) {
+  const { code } = parseOr400(schemas.lookupPassQuery, req.query);
+  const { pass, checkIn } = await service.lookupPass({ user: req.user, code });
+  res.json({ pass: toGatePass(pass), checkedInToday: checkIn ? toCheckIn(checkIn) : null });
+}
+
+export async function revokePass(req, res) {
+  const { id } = parseOr400(schemas.passParams, req.params);
+  const { reason } = parseOr400(schemas.revokePassBody, req.body);
+  res.json({ pass: toGatePass(await service.revokePass({ user: req.user, passId: id, reason, req })) });
+}
+
+export async function reissuePass(req, res) {
+  const { id } = parseOr400(schemas.passParams, req.params);
+  const pass = await service.reissuePass({ user: req.user, passId: id, req });
+  res.json({ pass: { id: pass.id, version: pass.version, status: pass.status, reissuedAt: pass.reissued_at } });
+}
+
+export async function checkIn(req, res) {
+  const { token, gate } = parseOr400(schemas.checkInBody, req.body);
+  res.status(201).json(toAdmission(await service.checkInWithToken({ user: req.user, token, gate, req })));
+}
+
+export async function checkInByCode(req, res) {
+  const { code, gate } = parseOr400(schemas.checkInByCodeBody, req.body);
+  res.status(201).json(toAdmission(await service.checkInWithCode({ user: req.user, code, gate, req })));
+}
+
+export async function footfall(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const { event, slots, hours } = await service.footfall({ user: req.user, eventId: id });
+  const bySlot = slots.map((slot, i) => ({
+    slotId: slot.id,
+    number: i + 1,
+    startsAt: slot.starts_at,
+    endsAt: slot.ends_at,
+    venue: slot.room_name,
+    registered: slot.registered_count,
+    capacity: slot.capacity,
+    checkedIn: slot.checked_in,
+    registeredWithoutPass: slot.without_pass,
+    footfall: slot.checked_in + slot.without_pass,
+  }));
+  res.json({
+    event: { id: event.id, title: event.title },
+    total: {
+      checkedIn: sum(bySlot, 'checkedIn'),
+      registeredWithoutPass: sum(bySlot, 'registeredWithoutPass'),
+      footfall: sum(bySlot, 'footfall'),
+    },
+    bySlot,
+    byHour: hours.map((hour) => ({
+      hour: hour.hour,
+      checkedIn: hour.checked_in,
+      registeredWithoutPass: hour.without_pass,
+      footfall: hour.checked_in + hour.without_pass,
+    })),
+  });
+}
+
+const sum = (items, key) => items.reduce((total, item) => total + item[key], 0);
+
+// ---------------------------------------------------------------------------
+// Response shapes
+// ---------------------------------------------------------------------------
+
+function toHost(row) {
+  return { id: row.host_id, name: row.host_name, orgName: row.host_org, orgType: row.host_org_type };
+}
+
+// The ?v= part changes with the image, so browsers never show a stale poster.
+function posterUrl(row) {
+  return row.poster_etag ? `/api/events/${row.id}/poster?v=${row.poster_etag.slice(0, 16)}` : null;
+}
+
+function toEventCard(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    host: toHost(row),
+    feePaise: row.fee_paise,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    slotCount: row.slot_count,
+    venues: row.venues,
+    posterUrl: posterUrl(row),
+  };
+}
+
+function toEventPage({ event, slots, organiserView }) {
+  return {
+    id: event.id,
+    title: event.title,
+    details: event.details,
+    host: toHost(event),
+    feePaise: event.fee_paise,
+    studentPasses: event.student_passes,
+    posterUrl: posterUrl(event),
+    canManage: organiserView,
+    // Organisers: once anyone registers, the fee and student passes are fixed.
+    ...(organiserView ? { settingsLocked: event.has_registrations } : {}),
+    slots: slots.map((slot, i) => toSlot(slot, i + 1, organiserView)),
+  };
+}
+
+// Attendees see whether a slot is full; the host and admins also see the
+// numbers and the early warning.
+function toSlot(slot, number, organiserView) {
+  const shape = {
+    id: slot.id,
+    number,
+    startsAt: slot.starts_at,
+    endsAt: slot.ends_at,
+    venue: { roomId: slot.room_id, name: slot.room_name, building: slot.room_building },
+    isFull: slot.registered_count >= slot.capacity,
+    hasEnded: slot.ended,
+    isRegistered: slot.viewer_registered,
+  };
+  if (!organiserView) return shape;
+
+  const nearlyFull = service.isNearlyFull(slot);
+  return {
+    ...shape,
+    bookingId: slot.booking_id,
+    registered: slot.registered_count,
+    capacity: slot.capacity,
+    nearlyFull,
+    warning: nearlyFull
+      ? `Slot ${number} is ${slot.registered_count}/${slot.capacity} full. Consider booking a bigger room.`
+      : null,
+  };
+}
+
+function toRegistration(row) {
+  return {
+    id: row.registration_id,
+    registeredAt: row.registered_at,
+    event: { id: row.event_id, title: row.event_title, host: { name: row.host_name, orgName: row.host_org } },
+    slot: {
+      id: row.slot_id,
+      startsAt: row.starts_at,
+      endsAt: row.ends_at,
+      hasEnded: row.ended,
+      venue: { name: row.room_name, building: row.room_building },
+    },
+    pass: row.pass_id
+      ? {
+          id: row.pass_id,
+          code: row.pass_code,
+          status: row.pass_status,
+          version: row.pass_version,
+          // Only for an active pass: the text to show as a QR code.
+          token: row.pass_token ?? null,
+          expiresAt: row.ends_at,
+        }
+      : null,
+  };
+}
+
+function toGatePass(pass) {
+  return {
+    id: pass.id,
+    code: pass.code,
+    status: pass.status,
+    version: pass.version,
+    revokedAt: pass.revoked_at,
+    revokeReason: pass.revoke_reason,
+    holder: { id: pass.holder_id, name: pass.holder_name, role: pass.holder_role },
+    event: { id: pass.event_id, title: pass.event_title },
+    slot: { id: pass.slot_id, startsAt: pass.starts_at, endsAt: pass.ends_at },
+  };
+}
+
+function toCheckIn(checkIn) {
+  return {
+    id: checkIn.id,
+    at: checkIn.checked_in_at,
+    gate: checkIn.gate,
+    method: checkIn.method,
+    ...(checkIn.checked_in_by_name ? { checkedInBy: checkIn.checked_in_by_name } : {}),
+  };
+}
+
+function toAdmission({ pass, checkIn }) {
+  return {
+    checkIn: toCheckIn(checkIn),
+    holder: { name: pass.holder_name, role: pass.holder_role },
+    event: { id: pass.event_id, title: pass.event_title },
+    slot: { id: pass.slot_id, startsAt: pass.starts_at, endsAt: pass.ends_at },
+  };
+}

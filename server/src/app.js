@@ -9,6 +9,7 @@ import { walletRouter } from './routes/wallet.js';
 import { qrRouter } from './routes/qr.js';
 import { roomsRouter } from './routes/rooms.js';
 import { bookingsRouter } from './routes/bookings.js';
+import { checkInsRouter, eventsRouter, passesRouter } from './modules/events/routes.js';
 import { errorHandler, notFound } from './middleware/error.js';
 
 export function createApp() {
@@ -30,6 +31,9 @@ export function createApp() {
   app.use('/api/qr', qrRouter);
   app.use('/api/rooms', roomsRouter);
   app.use('/api/bookings', bookingsRouter);
+  app.use('/api/events', eventsRouter);
+  app.use('/api/passes', passesRouter);
+  app.use('/api/check-ins', checkInsRouter);
 
   app.use(notFound);
   app.use(errorHandler);

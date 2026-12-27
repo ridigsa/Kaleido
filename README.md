@@ -1,6 +1,6 @@
 # Kaleido
 
-One platform to run a campus fest. Rooms and auditoriums, wallets and coupons, guests and passes, venue check-ins and a live admin view, for students, visitors, clubs and departments, vendors and admins.
+One platform to run a campus fest. Rooms and auditoriums, wallets and coupons, events with registration, passes and gate check-ins, and a live admin view, for students, visitors, clubs and departments, vendors and admins.
 
 Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Node.js**.
 
@@ -13,6 +13,8 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 3. QR payments | Signed, expiring, single-use QRs that vendors verify and redeem | Done |
 | 4. Rooms and bookings | Room search, booking requests, admin approval, no double booking | Done |
 | 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
+| 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
+| 7. Event pages | Event list and page, my schedule with pass QR, organiser forms, gate screen | Next |
 
 ## Quick start
 
@@ -79,7 +81,7 @@ Run from the repository root.
 | `npm run db:migrate` | Apply any migrations not yet applied (see "Changing the database") |
 | `npm run db:reset` | Drop everything, re-apply every migration, re-seed (dev only) |
 | `npm run seed` | Create or reset the demo accounts and rooms (safe to re-run) |
-| `npm test` | Run every test below, plus the migration and first-login password tests, one file after another |
+| `npm test` | Run every test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another |
 | `npm run test:race` | Fire parallel redeems, payments and approvals at the API and check that nothing is spent or booked twice (see below) |
 | `npm run test:overlap` | Two admins approve two overlapping bookings at the same moment; exactly one may win (see below) |
 | `npm run build` | Production build of the client into `client/dist` |
@@ -88,6 +90,7 @@ Run from the repository root.
 
 ```
 docker-compose.yml        Postgres 17 for local development
+docs/ARCHITECTURE.md      Diagrams (system, data, flows) and the reasons behind each design choice
 docs/psql-booking-demo.md Walkthrough: watch the overlap rule work by hand in psql
 server/
   db/migrations/          Numbered SQL migrations: tables, constraints, triggers
@@ -110,6 +113,8 @@ server/
     lib/ledger.js         Posts ledger legs in deadlock-safe order
     lib/qr.js             Signs and checks the text inside payment QRs
     lib/validation.js     Shared input rules (date-times must carry a time zone)
+    modules/events/       Events, slots, registrations, passes, check-ins, footfall:
+                          routes -> controller -> service -> repository, with its tests
 client/
   src/api.js              fetch wrapper that attaches the token
   src/auth.jsx            Auth context: login, logout, current user
@@ -131,10 +136,11 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Request a room booking | | | ✓ | | |
 | See and cancel bookings (clubs: their own; admins: all) | | | ✓ | | ✓ |
 | Approve / reject bookings, manage rooms | | | | | ✓ |
-| Manage guests, issue passes, scan check-ins | | | ✓ | | ✓ |
+| Browse events, open event pages and posters | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Register for event slots, see my schedule and passes | ✓ | ✓ | | | |
+| Create and edit events, slots and posters; see footfall (clubs: their own; admins: all) | | | ✓ | | ✓ |
+| Revoke and reissue passes; check people in (clubs: at their own events; admins: all) | | | ✓ | | ✓ |
 | Dashboard, users, audit log | | | | | ✓ |
-
-Visitors can only sign in and change their password for now. The events phase gives them event browsing, registration and passes.
 
 ## API (so far)
 
@@ -163,6 +169,23 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/bookings/:id/approve` | admin | Approve a pending request (`{ note? }`) |
 | `POST` | `/api/bookings/:id/reject` | admin | Reject a pending request (`{ note }`, required) |
 | `POST` | `/api/bookings/:id/cancel` | club (own), admin | Withdraw a pending or approved booking before it starts (`{ reason? }`) |
+| `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true` |
+| `POST` | `/api/events` | club, admin | Create an event with its slots (see below) |
+| `GET` | `/api/events/schedule` | student, visitor | My registrations in time order, with pass QRs |
+| `GET` | `/api/events/:id` | signed in | The event page: details, fee, slots. The host and admins also see seat counts and the 95% warning |
+| `PATCH` | `/api/events/:id` | host, admin | Change `title`, `details`, `feePaise`, `studentPasses` (the last two lock once anyone registers) |
+| `GET` / `PUT` | `/api/events/:id/poster` | signed in / host, admin | The poster image; upload the raw JPEG, PNG or WebP (up to 1 MB) with its `Content-Type` |
+| `POST` | `/api/events/:id/slots` | host, admin | Add a slot `{ bookingId, startsAt, endsAt }` |
+| `PATCH` | `/api/events/:id/slots/:slotId` | host, admin | Move a slot to another booking (`{ bookingId }`) or change its time |
+| `DELETE` | `/api/events/:id/slots/:slotId` | host, admin | Remove a slot nobody has registered for |
+| `POST` | `/api/events/:id/slots/:slotId/register` | student, visitor | Register; the response carries the pass QR when there is one |
+| `GET` | `/api/events/:id/footfall` | host, admin | Footfall per slot and per hour |
+| `GET` | `/api/passes/:id` | the holder | My pass with its QR token |
+| `GET` | `/api/passes/lookup?code=` | host, admin | Find a pass by the code under its QR |
+| `POST` | `/api/passes/:id/revoke` | host, admin | Revoke for good (`{ reason }`) |
+| `POST` | `/api/passes/:id/reissue` | host, admin | New QR and code; the old ones stop working |
+| `POST` | `/api/check-ins` | host, admin | Check in a scanned QR (`{ token, gate }`) |
+| `POST` | `/api/check-ins/by-code` | host, admin | Check in by typed code (`{ code, gate }`) |
 
 Send the token as `Authorization: Bearer <token>`.
 
@@ -317,6 +340,46 @@ CONSTRAINT booking_no_overlap EXCLUDE USING gist (room_id WITH =, slot WITH &&)
 
 To watch the constraint work by hand, follow the [psql walkthrough](docs/psql-booking-demo.md). It inserts overlapping requests straight into the database and shows which ones Postgres refuses, and why.
 
+### Events, passes and check-ins
+
+The design, with diagrams, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In short:
+
+- **Venues come from bookings.** A club or department books a room (admin approves), then creates the event with slots inside that booking. To move to a bigger room: book it, move the slots (`PATCH .../slots/:slotId { bookingId }`), then cancel the old booking.
+- **Registering is instant.** No approval; the seat limit is the room's capacity. The same person may register for several slots and for events at the same time, but not twice for one slot.
+- **Passes:** visitors always get one; students get one on paid events, and on free events only if the organiser turned `studentPasses` on.
+- **Check-in** opens 3 hours before a slot and closes when it ends. A pass checks in once per event per day.
+
+```json
+POST /api/events
+{
+  "title": "Battle of Bands",
+  "details": "Six college bands, 20 minutes each. Entry from the OAT side gate.",
+  "feePaise": 10000,
+  "studentPasses": false,
+  "slots": [
+    { "bookingId": "<approved booking>", "startsAt": "2027-02-14T18:00:00+05:30", "endsAt": "2027-02-14T20:00:00+05:30" }
+  ]
+}
+```
+
+Errors you will see:
+
+| Status and code | Meaning |
+| --- | --- |
+| `409 slot_full` | No seats left in that slot |
+| `409 already_registered` | You are already registered for that slot |
+| `409 registration_closed` | The slot has ended |
+| `409 booking_not_usable` | The slot isn't inside an approved booking of the host's |
+| `409 slot_overlap` | Two slots in one booking overlap |
+| `409 room_too_small` | More people are registered than the new room holds |
+| `409 booking_has_slots` | Move the event slots out before cancelling this booking |
+| `409 event_settings_locked` | The fee and student passes can't change after registrations |
+| `400 pass_invalid` | Forged, edited or unreadable QR |
+| `409 pass_revoked` / `pass_superseded` / `pass_expired` | Revoked; replaced by a reissue; the slot has ended |
+| `409 check_in_not_open` | Too early: check-in opens 3 hours before the slot |
+| `409 already_checked_in` | Already checked in today; the message says when and at which gate |
+| `403 not_your_event` | The pass is for another organiser's event |
+
 ## Race test
 
 `npm run test:race` checks that the money and booking rules still hold when many requests arrive at once. Postgres must be running; the API does not need to be. The script starts the API inside its own process on a free port and sends real HTTP requests to it.
@@ -380,9 +443,13 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - Slots include their start but not their end, so back-to-back bookings are allowed.
 - A trigger makes every new booking start as a pending request with no review recorded, so even a hand-written `INSERT` can't create an approved booking. It then keeps the status moving forward only, lets only admins approve or reject, and stops a booking's room, time or requester from being edited. Bookings can't be deleted.
 
-**Passes and check-ins**
-- One active pass per holder per event.
-- Each scan carries a `client_scan_id` created on the scanning device, so scans queued offline and replayed later are not counted twice. The check-in log is append-only.
+**Events, passes and check-ins**
+- A slot holds at most its room's capacity: `CHECK (registered_count <= capacity)`, with the counter moved only by a trigger on `registrations`. Twenty people taking the last seat at once leaves exactly one of them in.
+- One registration per person per slot (`UNIQUE`). Registrations are append-only.
+- Every slot sits inside an approved booking held by the host, and slots in one booking can't overlap (an exclusion constraint), so a room is never double-filled. A booking holding slots can't be cancelled.
+- A room's capacity change reaches every upcoming slot in it, and is refused if a slot would hold more people than seats.
+- The pass rule (visitor, paid, student passes on) is applied by a trigger, and the fee and student-pass setting lock once anyone registers.
+- A pass's version only goes up by one with a new nonce, and revoking is final. A pass checks in at most once per event per campus day (`UNIQUE`); the check-in log is append-only.
 
 **Accounts and sessions**
 - Passwords are hashed with scrypt on Node's worker thread pool, so a burst of logins doesn't block other requests.
@@ -401,6 +468,7 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 | --- | --- |
 | `0001_initial.sql` | The schema from the first phases: accounts, wallets and the ledger, QRs, rooms and bookings, audit log |
 | `0002_accounts.sql` | Adds the visitor role, `users.org_type` (club or department) and `users.must_change_password` |
+| `0003_events.sql` | Replaces the unused guest and pass sketch tables with events, slots, posters, registrations, passes and check-ins |
 
 - **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.
@@ -413,4 +481,4 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 
 ## Database tables
 
-`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `qr_tokens`, `rooms`, `bookings`, `guests`, `passes`, `check_ins`, `audit_log`. Money is always stored as integer paise (₹1 = 100 paise).
+`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `qr_tokens`, `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).
