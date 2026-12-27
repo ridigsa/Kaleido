@@ -1,0 +1,74 @@
+// Shapes the events API returns, with defaults that tests override. Times
+// are UTC; 12:30Z is 18:00 in IST, the fest's time zone.
+
+export const host = { id: 'u-club', name: 'Dramatics Club Lead', orgName: 'Dramatics Club', orgType: 'club' };
+
+export function eventCard(overrides = {}) {
+  return {
+    id: 'e1',
+    title: 'Street Play Night',
+    host,
+    feePaise: 0,
+    startsAt: '2027-01-15T12:30:00.000Z',
+    endsAt: '2027-01-15T14:30:00.000Z',
+    slotCount: 1,
+    venues: ['Open Air Theatre'],
+    posterUrl: null,
+    ...overrides,
+  };
+}
+
+export function slot(overrides = {}) {
+  return {
+    id: 's1',
+    number: 1,
+    startsAt: '2027-01-15T12:30:00.000Z',
+    endsAt: '2027-01-15T14:30:00.000Z',
+    venue: { roomId: 'r1', name: 'Open Air Theatre', building: 'Main campus' },
+    isFull: false,
+    hasEnded: false,
+    isRegistered: false,
+    ...overrides,
+  };
+}
+
+export function eventPage(overrides = {}) {
+  return {
+    id: 'e1',
+    title: 'Street Play Night',
+    details: 'Three short plays on the lawn.',
+    host,
+    feePaise: 0,
+    studentPasses: false,
+    posterUrl: null,
+    canManage: false,
+    slots: [slot()],
+    ...overrides,
+  };
+}
+
+export function registration(overrides = {}) {
+  return {
+    id: 'reg1',
+    registeredAt: '2027-01-10T05:00:00.000Z',
+    event: { id: 'e1', title: 'Street Play Night', host: { name: host.name, orgName: host.orgName } },
+    slot: {
+      id: 's1',
+      startsAt: '2027-01-15T12:30:00.000Z',
+      endsAt: '2027-01-15T14:30:00.000Z',
+      hasEnded: false,
+      venue: { name: 'Open Air Theatre', building: 'Main campus' },
+    },
+    pass: null,
+    ...overrides,
+  };
+}
+
+export const activePass = {
+  id: 'p1',
+  code: '3F9A2-7C41B',
+  status: 'active',
+  version: 1,
+  token: 'KLP1.p1.1.1800000000.nonce.signature',
+  expiresAt: '2027-01-15T14:30:00.000Z',
+};

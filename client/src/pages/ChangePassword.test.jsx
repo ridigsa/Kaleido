@@ -71,7 +71,7 @@ describe('first sign-in password change', () => {
       }),
     });
     const user = userEvent.setup();
-    renderApp('/');
+    renderApp('/account');
     await screen.findByRole('heading', { name: 'Choose your own password' });
 
     await fillPasswordForm(user, { current: 'Kaleido@2026', next: 'my-own-password' });

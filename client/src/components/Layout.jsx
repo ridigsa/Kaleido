@@ -4,7 +4,11 @@ import { useAuth } from '../auth.jsx';
 import { roleClass, roleLabel } from '../roles.js';
 
 // Each page appears in the menu only for roles that may use it.
-const NAV_ITEMS = [{ to: '/account', label: 'Account' }];
+const NAV_ITEMS = [
+  { to: '/events', label: 'Events', permission: 'event:read' },
+  { to: '/schedule', label: 'My schedule', permission: 'event:register' },
+  { to: '/account', label: 'Account' },
+];
 
 export default function Layout() {
   const { user, can, logout } = useAuth();
