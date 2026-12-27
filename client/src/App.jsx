@@ -14,6 +14,7 @@ import Schedule from './pages/Schedule.jsx';
 
 // Organiser pages load only when opened, so attendees' phones never download them.
 const Bookings = lazy(() => import('./pages/Bookings.jsx'));
+const Gate = lazy(() => import('./pages/Gate.jsx'));
 const ManageEvent = lazy(() => import('./pages/ManageEvent.jsx'));
 const MyEvents = lazy(() => import('./pages/MyEvents.jsx'));
 const NewEvent = lazy(() => import('./pages/NewEvent.jsx'));
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="manage" element={<Allowed permission="event:manage"><MyEvents /></Allowed>} />
         <Route path="manage/new" element={<Allowed permission="booking:request"><NewEvent /></Allowed>} />
         <Route path="manage/:id" element={<Allowed permission="event:manage"><ManageEvent /></Allowed>} />
+        <Route path="gate" element={<Allowed permission="checkin:scan"><Gate /></Allowed>} />
         <Route path="bookings" element={<Allowed permission="booking:read"><Bookings /></Allowed>} />
         <Route path="bookings/new" element={<Allowed permission="booking:request"><RequestBooking /></Allowed>} />
         <Route path="account" element={<Account />} />

@@ -295,3 +295,20 @@ th[scope='row'] { font-weight: 600; color: var(--text); text-transform: none; le
 .hour-bar { display: flex; gap: 2px; height: 10px; }
 .segment { display: block; height: 100%; }
 .segment:last-child { border-radius: 0 4px 4px 0; }
+
+/* Gate */
+.scanner { display: grid; gap: 0.5rem; justify-items: center; }
+.scanner-video { width: 100%; max-width: 420px; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #111; }
+.code-form { display: grid; grid-template-columns: 1fr auto; gap: 0.75rem; align-items: end; }
+.gate-result { display: grid; gap: 0.35rem; justify-items: start; padding: 1.25rem; border-radius: var(--radius); color: #fff; }
+.gate-result p { margin: 0; }
+/* White text on both: 5.0:1 on the green, 6.5:1 on the red (AA needs 4.5:1). */
+.gate-result.admitted { background: #15803d; }
+.gate-result.refused { background: #b91c1c; }
+.gate-result .trace, .gate-result .trace code { color: #fff; opacity: 0.85; }
+.gate-verdict { font-size: 1.9rem; font-weight: 800; line-height: 1.1; }
+.gate-name { font-size: 1.35rem; font-weight: 700; }
+.gate-next { margin-top: 0.6rem; padding: 0.75rem 1.4rem; font-size: 1.05rem; font-weight: 700; background: #fff; color: var(--text); border-color: #fff; }
+.gate-next:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.pass-details { display: grid; gap: 0.35rem; padding: 0.85rem; border: 1px solid var(--border); border-radius: 10px; }
+.pass-details p { margin: 0; }

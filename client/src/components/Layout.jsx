@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { to: '/events', label: 'Events', permission: 'event:read' },
   { to: '/schedule', label: 'My schedule', permission: 'event:register' },
   { to: '/manage', label: (user) => (user.role === 'admin' ? 'Manage events' : 'My events'), permission: 'event:manage' },
+  { to: '/gate', label: 'Gate', permission: 'checkin:scan' },
   { to: '/bookings', label: 'Room bookings', permission: 'booking:read' },
   { to: '/account', label: 'Account' },
 ];
