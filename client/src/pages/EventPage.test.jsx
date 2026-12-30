@@ -53,6 +53,48 @@ describe('event page', () => {
     expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual(['/api/events/e1/slots/s1/register']);
   });
 
+  it('asks before paying, then pays the fee from the wallet and registers', async () => {
+    const calls = fakeApi({
+      ...signedInAs(users.student),
+      'GET /api/events/:id': () => eventPage({ feePaise: 15000 }),
+      'POST /api/events/:id/slots/:slotId/register': () => registration({ pass: activePass, feePaise: 15000 }),
+    });
+    const user = userEvent.setup();
+    renderApp('/events/e1');
+
+    expect(await screen.findByText('Paid from the wallet on registering. No refunds.')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Register for Slot 1' }));
+    const confirm = screen.getByRole('group', { name: 'Pay for Slot 1' });
+    expect(confirm).toHaveTextContent('₹150 comes out of your wallet now.');
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+
+    // Cancel sends nothing; a second go pays.
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Pay for Slot 1' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Register for Slot 1' }));
+    await user.click(screen.getByRole('button', { name: 'Pay ₹150 and register' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('You are registered. ₹150 was paid from your wallet. Your pass');
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+  });
+
+  it('links to the wallet when the balance is too low for the fee', async () => {
+    fakeApi({
+      ...signedInAs(users.visitor),
+      'GET /api/events/:id': () => eventPage({ feePaise: 15000 }),
+      'POST /api/events/:id/slots/:slotId/register': () => apiError(409, 'insufficient_funds', 'Not enough balance in the wallet'),
+    });
+    const user = userEvent.setup();
+    renderApp('/events/e1');
+
+    await user.click(await screen.findByRole('button', { name: 'Register for Slot 1' }));
+    await user.click(screen.getByRole('button', { name: 'Pay ₹150 and register' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('There is not enough in your wallet for the entry fee.');
+    expect(within(alert).getByRole('link', { name: 'Top up your wallet' })).toHaveAttribute('href', '/wallet');
+  });
+
   it('says when no pass is needed', async () => {
     fakeApi({
       ...signedInAs(users.student),

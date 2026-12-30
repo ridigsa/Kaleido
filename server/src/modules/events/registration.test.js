@@ -14,6 +14,7 @@ import {
   hoursFromNow,
   registerFor,
   registered,
+  topUp,
 } from './test-helpers.js';
 
 refuseProduction('the registration test');
@@ -159,6 +160,7 @@ describe('who gets a pass', () => {
   async function passFor(role, event) {
     const { event: created, slotId } = await eventWithSlot(api, { club, admin, event });
     const user = await createUser(role, `Pass Rule ${role}`);
+    if (event.feePaise > 0) await topUp(api, user, event.feePaise);
     return (await registered(api, user, created.id, slotId)).pass;
   }
 
@@ -174,6 +176,7 @@ describe('who gets a pass', () => {
     const { event, slotId } = await eventWithSlot(api, { club, admin });
     const before = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { feePaise: 2000 } });
     const [attendee] = await students(1, 'Lock Student');
+    await topUp(api, attendee, 2000);
     await registered(api, attendee, event.id, slotId);
 
     const fee = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { feePaise: 0 } });

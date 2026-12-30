@@ -5,7 +5,8 @@
 
 import { pool, withTransaction } from '../../db.js';
 import { audit } from '../../lib/audit.js';
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../lib/errors.js';
+import { ConflictError, ForbiddenError, HttpError, NotFoundError, ValidationError } from '../../lib/errors.js';
+import { insertLegs, systemWalletId } from '../../lib/ledger.js';
 import { readPassToken, sameNonce, signPassToken } from './pass-token.js';
 import { detectPosterType } from './poster.js';
 import * as repo from './repository.js';
@@ -290,20 +291,55 @@ export async function removeSlot({ user, eventId, slotId, req }) {
 // Attending
 // ---------------------------------------------------------------------------
 
+const alreadyRegistered = () =>
+  new ConflictError('You are already registered for this slot', { code: 'already_registered' });
+
 /**
  * Registers a student or visitor for a slot. No approval: the seat is taken
  * at once, or the database refuses with slot_full / already_registered.
  * A pass comes with it when the rules in 0003 say so.
+ *
+ * For a paid event the fee moves from the attendee's wallet to FEST_FEES in
+ * the same transaction, before the seat is taken: if the slot turns out to be
+ * full, or the balance is short, nothing is paid and no seat is taken. The
+ * database checks the registration points at a payment of exactly the fee.
  */
-export async function register({ user, eventId, slotId }) {
+export async function register({ user, eventId, slotId, req }) {
   return withTransaction(async (client) => {
     const slot = await repo.findSlot(client, eventId, slotId);
     if (!slot) throw slotNotFound();
     if (slot.ended) throw new ConflictError('This slot has ended', { code: 'registration_closed' });
+    // The usual retry after a lost response: answered before any money moves.
+    if (await repo.isRegistered(client, slotId, user.id)) throw alreadyRegistered();
 
-    const { id } = await repo.insertRegistration(client, slotId, user.id);
+    const feeTxnId = slot.event_fee_paise > 0 ? await payFee(client, { user, slot, req }) : null;
+    const { id } = await repo.insertRegistration(client, slotId, user.id, feeTxnId);
     return withToken(await repo.findRegistration(client, id, user.id));
   });
+}
+
+async function payFee(client, { user, slot, req }) {
+  const wallet = await repo.findWalletOfOwner(client, user.id);
+  if (!wallet) throw new HttpError(409, 'You have no wallet to pay from', { code: 'wallet_not_found' });
+  if (wallet.status !== 'active') throw new HttpError(409, 'The wallet is frozen', { code: 'wallet_frozen' });
+
+  const txnId = await repo.insertFeePayment(client, { userId: user.id, slot });
+  // Another request for the same slot got there first and has committed.
+  if (!txnId) throw alreadyRegistered();
+  // wallet_no_overdraft refuses this, as insufficient_funds, if the balance is short.
+  await insertLegs(client, txnId, [
+    { walletId: wallet.id, amountPaise: -slot.event_fee_paise },
+    { walletId: await systemWalletId(client, 'FEST_FEES'), amountPaise: slot.event_fee_paise },
+  ]);
+  await audit(client, {
+    actor: user,
+    action: 'event.fee_paid',
+    entityType: 'event_slot',
+    entityId: slot.id,
+    details: { eventId: slot.event_id, feePaise: slot.event_fee_paise, transactionId: txnId },
+    req,
+  });
+  return txnId;
 }
 
 /** Everything the user registered for, soonest first, each pass with its QR token. */

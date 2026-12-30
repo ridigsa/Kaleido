@@ -85,7 +85,7 @@ export async function removeSlot(req, res) {
 
 export async function register(req, res) {
   const { id, slotId } = parseOr400(schemas.slotParams, req.params);
-  res.status(201).json(toRegistration(await service.register({ user: req.user, eventId: id, slotId })));
+  res.status(201).json(toRegistration(await service.register({ user: req.user, eventId: id, slotId, req })));
 }
 
 export async function mySchedule(req, res) {
@@ -240,6 +240,8 @@ function toRegistration(row) {
   return {
     id: row.registration_id,
     registeredAt: row.registered_at,
+    // What the registration cost, paid from the wallet; 0 for a free event.
+    feePaise: Number(row.fee_paise ?? 0),
     event: { id: row.event_id, title: row.event_title, host: { name: row.host_name, orgName: row.host_org } },
     slot: {
       id: row.slot_id,

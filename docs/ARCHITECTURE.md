@@ -92,6 +92,7 @@ erDiagram
   event_slots ||--o{ registrations : "seats"
   users ||--o{ registrations : "registers"
   registrations ||--o| passes : "pass"
+  ledger_transactions |o--o| registrations : "pays the fee of"
   passes ||--o{ check_ins : "scanned"
   users ||--o{ audit_log : "acts"
 
@@ -120,7 +121,7 @@ erDiagram
     uuid host_id FK
     text title
     text details
-    bigint fee_paise "shown, not collected"
+    bigint fee_paise "paid from the wallet"
     bool student_passes
   }
   event_slots {
@@ -136,6 +137,8 @@ erDiagram
     uuid slot_id FK
     uuid user_id FK
     bool with_pass "set by trigger"
+    bigint fee_paise "copied from the event"
+    uuid fee_txn_id FK, UK "the fee payment"
   }
   passes {
     uuid id PK
@@ -441,6 +444,10 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | The open event is a drawer named in the URL (`?event=`) | Back closes it, a link to it can be shared, and the event's own page still works in a new tab. |
 | A top-up's Idempotency-Key is made when the amount is chosen and kept until it succeeds | Pressing Add money again after a timeout or a 503 sends the same key, so the server returns the first result instead of charging twice. A new amount or a finished top-up gets a new key. |
 | A payment QR's countdown runs from when it arrived, by the phone's own clock, and its status is asked for every 3 seconds while it is active | A phone set to the wrong time still shows the right two minutes. Polling stops once the QR is used or expired, and one last check runs when time is up, in case it was scanned in the final seconds. |
+| An event's fee is paid in the registration's own transaction, into one `FEST_FEES` wallet | A full slot or a short balance undoes both, so nobody pays for a seat they didn't get. Clubs have no wallets, and the students' union pays them out of `FEST_FEES` outside the app. |
+| The fee's ledger key is `event-fee:<slot>` | A person registers for a slot once, so the slot is a natural key: a second try, even at the same moment, finds it taken and pays nothing. No client key is needed. |
+| A trigger checks a paid registration against its payment | The fee, the payer and the two wallets are checked where no code path can skip them. The event row is held `FOR SHARE` by the pass trigger that runs first, so the fee can't change between the check and the commit. |
+| Paying asks once more on the event page | Money leaves the wallet and can't come back, so one click must not do it. |
 | Coupon orders are their own table, not a new coupon status | A coupon must exist and be spendable the moment it is made; an order is money paid for one not yet handed over. Keeping them apart left the coupon rules and triggers untouched. |
 | An order pays at once; the coupon is made at the desk | The money is safe in `COUPON_FLOAT` while the order waits, and the desk scan only has to prove the buyer was there. |
 | The desk QR is shared by the queue and changes every 30 seconds | One code on a screen serves a line of people. Its short life, not single use, stops a photo being collected from elsewhere, and its own signing key keeps it apart from payment QRs. |
@@ -453,6 +460,8 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
 ## Known limits
+
+- **One busy fees wallet:** every paid registration locks the `FEST_FEES` row for the rest of its transaction, so paid registrations across all events take turns. Each holds it for a few milliseconds; at fest scale that is fine, and splitting the wallet per event is the way out if it isn't.
 
 - **Overnight slots:** a slot running past midnight spans two campus days, so one pass could check in once on each.
 - **No registration cancelling:** attendees can't cancel a registration yet, and `registrations` is append-only.

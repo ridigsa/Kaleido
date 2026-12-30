@@ -54,6 +54,7 @@ export function registration(overrides = {}) {
   return {
     id: 'reg1',
     registeredAt: '2027-01-10T05:00:00.000Z',
+    feePaise: 0,
     event: { id: 'e1', title: 'Street Play Night', host: { name: host.name, orgName: host.orgName } },
     slot: {
       id: 's1',

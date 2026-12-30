@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { api } from '../api.js';
@@ -13,6 +13,7 @@ export const REGISTER_MESSAGES = {
   slot_full: 'This slot filled up just before you. Try another slot if there is one.',
   already_registered: 'You are already registered for this slot.',
   registration_closed: 'This slot has ended, so registration is closed.',
+  insufficient_funds: 'There is not enough in your wallet for the entry fee.',
 };
 
 export default function EventPage() {
@@ -71,7 +72,7 @@ export function EventDetails({ event, level = 1, titleId }) {
             ) : (
               <>
                 <strong>Entry fee {formatRupees(event.feePaise)}</strong>{' '}
-                <span className="muted small">(shown for information; not collected through Kaleido)</span>
+                <span className="muted small">Paid from the wallet on registering. No refunds.</span>
               </>
             )}
           </p>
@@ -100,13 +101,18 @@ export function EventDetails({ event, level = 1, titleId }) {
 
 function SlotRow({ event, slot, canRegister }) {
   const eventId = event.id;
+  const fee = event.feePaise;
   const queryClient = useQueryClient();
+  // A paid slot asks once more before money leaves the wallet.
+  const [confirming, setConfirming] = useState(false);
   const registration = useMutation({
     mutationFn: () => api(`/events/${eventId}/slots/${slot.id}/register`, { method: 'POST' }),
     // Refused or not, the seat counts may have changed: show the current ones.
     onSettled: () => {
+      setConfirming(false);
       queryClient.invalidateQueries({ queryKey: ['events'] });
       queryClient.invalidateQueries({ queryKey: ['schedule'] });
+      if (fee > 0) queryClient.invalidateQueries({ queryKey: ['wallet'] });
     },
   });
   const label = `Slot ${slot.number}`;
@@ -128,13 +134,28 @@ function SlotRow({ event, slot, canRegister }) {
           slot={slot}
           canRegister={canRegister}
           pending={registration.isPending}
-          onRegister={() => registration.mutate()}
+          waiting={confirming}
+          onRegister={() => (fee > 0 ? setConfirming(true) : registration.mutate())}
           label={label}
         />
       </div>
+      {confirming && (
+        <div className="slot-feedback order-confirm" role="group" aria-label={`Pay for ${label}`}>
+          <p>{formatRupees(fee)} comes out of your wallet now. A registration can&apos;t be cancelled or refunded.</p>
+          <div className="actions">
+            <button className="primary" type="button" disabled={registration.isPending} onClick={() => registration.mutate()}>
+              {registration.isPending ? 'Paying…' : `Pay ${formatRupees(fee)} and register`}
+            </button>
+            <button type="button" disabled={registration.isPending} onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {registration.isSuccess && (
         <p className="success slot-feedback" role="status">
           You are registered.{' '}
+          {registration.data.feePaise > 0 && `${formatRupees(registration.data.feePaise)} was paid from your wallet. `}
           {registration.data.pass ? (
             <>
               Your pass and its QR code are in <Link to="/schedule">My schedule</Link>.
@@ -147,6 +168,7 @@ function SlotRow({ event, slot, canRegister }) {
       {registration.isError && (
         <div className="error-box slot-feedback" role="alert">
           <p>{REGISTER_MESSAGES[registration.error.code] ?? registration.error.message}</p>
+          {registration.error.code === 'insufficient_funds' && <Link to="/wallet">Top up your wallet</Link>}
           <TraceLine error={registration.error} />
         </div>
       )}
@@ -154,13 +176,20 @@ function SlotRow({ event, slot, canRegister }) {
   );
 }
 
-function SlotStatus({ slot, canRegister, pending, onRegister, label }) {
+// `waiting`: the pay-and-register question is open below, so the button rests.
+function SlotStatus({ slot, canRegister, pending, waiting, onRegister, label }) {
   if (slot.isRegistered) return <span className="tag tag-ok">Registered</span>;
   if (slot.hasEnded) return <span className="tag">Ended</span>;
   if (slot.isFull) return <span className="tag tag-full">Full</span>;
   if (!canRegister) return null;
   return (
-    <button className="primary" type="button" disabled={pending} onClick={onRegister} aria-label={`Register for ${label}`}>
+    <button
+      className="primary"
+      type="button"
+      disabled={pending || waiting}
+      onClick={onRegister}
+      aria-label={`Register for ${label}`}
+    >
       {pending ? 'Registering…' : 'Register'}
     </button>
   );

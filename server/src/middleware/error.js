@@ -18,6 +18,8 @@ const CONSTRAINT_ERRORS = {
   booking_has_event_slots: [409, 'booking_has_slots', null],
   event_host_is_organiser: [422, 'host_not_organiser', null],
   registration_attendee_role: [403, 'forbidden', null],
+  // Only on a race with the organiser changing the fee, or SQL by hand.
+  registration_fee_paid: [409, 'fee_not_paid', 'The entry fee has to be paid from your wallet to register. Try again'],
   pass_revoked_final: [409, 'pass_revoked', null],
   check_in_pass_active: [409, 'pass_revoked', null],
 };

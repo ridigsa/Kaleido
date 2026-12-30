@@ -55,6 +55,16 @@ export async function eventWithSlot(api, { club, admin, capacity = 50, startsIn 
   return { event: created.body, slotId: created.body.slots[0].id, bookingId, roomId };
 }
 
+/** Loads money into the user's wallet, enough for a paid event's fee. */
+export async function topUp(api, user, amountPaise) {
+  const res = await api('/wallet/topup', {
+    token: user.token,
+    body: { amountPaise },
+    headers: { 'Idempotency-Key': randomUUID() },
+  });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+}
+
 export function registerFor(api, user, eventId, slotId) {
   return api(`/events/${eventId}/slots/${slotId}/register`, { token: user.token, method: 'POST' });
 }

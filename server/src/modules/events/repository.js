@@ -182,7 +182,7 @@ export async function listSlots(db, eventId, viewerId) {
 /** One slot of an event, with its event's host. `lock: true` holds the slot row FOR UPDATE. */
 export async function findSlot(db, eventId, slotId, { lock = false } = {}) {
   const { rows } = await db.query(
-    `SELECT ${SLOT_COLUMNS}, e.host_id
+    `SELECT ${SLOT_COLUMNS}, e.host_id, e.title AS event_title, e.fee_paise AS event_fee_paise
        ${SLOT_FROM}
        JOIN events e ON e.id = s.event_id
       WHERE s.id = $2 AND s.event_id = $1
@@ -223,17 +223,44 @@ export async function deleteSlot(db, slotId) {
 // ---------------------------------------------------------------------------
 
 /** Registers the user. The database decides with_pass, takes the seat and issues any pass. */
-export async function insertRegistration(db, slotId, userId) {
+/** The trigger copies the fee from the event and checks feeTxnId pays exactly that. */
+export async function insertRegistration(db, slotId, userId, feeTxnId = null) {
   const { rows } = await db.query(
-    `INSERT INTO registrations (slot_id, user_id) VALUES ($1, $2)
-     RETURNING id, slot_id, with_pass, created_at`,
-    [slotId, userId],
+    `INSERT INTO registrations (slot_id, user_id, fee_txn_id) VALUES ($1, $2, $3)
+     RETURNING id, slot_id, with_pass, fee_paise, created_at`,
+    [slotId, userId, feeTxnId],
   );
   return rows[0];
 }
 
+export async function isRegistered(db, slotId, userId) {
+  const { rows } = await db.query('SELECT 1 FROM registrations WHERE slot_id = $1 AND user_id = $2', [slotId, userId]);
+  return rows.length > 0;
+}
+
+export async function findWalletOfOwner(db, ownerId) {
+  const { rows } = await db.query('SELECT id, status FROM wallets WHERE owner_id = $1', [ownerId]);
+  return rows[0] ?? null;
+}
+
+/**
+ * The ledger transaction for one attendee's fee for one slot. Its key is the
+ * slot, so a second try at the same slot, even racing the first, finds the
+ * key taken and gets null back instead of paying twice.
+ */
+export async function insertFeePayment(db, { userId, slot }) {
+  const { rows } = await db.query(
+    `INSERT INTO ledger_transactions (kind, idempotency_key, initiated_by, memo, metadata)
+     VALUES ('event_fee', $1, $2, 'Event entry fee', $3)
+     ON CONFLICT ON CONSTRAINT ledger_idempotency_unique DO NOTHING
+     RETURNING id`,
+    [`event-fee:${slot.id}`, userId, { eventId: slot.event_id, slotId: slot.id, eventTitle: slot.event_title }],
+  );
+  return rows[0]?.id ?? null;
+}
+
 const ATTENDEE_COLUMNS = `
-  x.id AS registration_id, x.created_at AS registered_at, x.with_pass,
+  x.id AS registration_id, x.created_at AS registered_at, x.with_pass, x.fee_paise,
   s.id AS slot_id, s.starts_at, s.ends_at, s.ends_at <= now() AS ended,
   e.id AS event_id, e.title AS event_title,
   h.full_name AS host_name, h.org_name AS host_org,

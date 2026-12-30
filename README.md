@@ -185,7 +185,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Page | Path | Who | What it does |
 | --- | --- | --- | --- |
 | Events | `/events` | Everyone | Search, chips for each fest day still to come and for the kind (headliners, clubs, departments), and a switch to group by club. Headliners (a slot in the main auditorium or on the library lawn) get their own row first. Each tile shows seats left, Filling fast or Full. A click opens the event in a drawer to register; the filters and the open event are kept in the URL |
-| Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot; organisers see registered/capacity and the 95% warning |
+| Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot. For a paid event the fee is shown as paid from the wallet, and Register asks once more ("Pay ₹150 and register") before any money moves; too little balance links to the wallet. Organisers see registered/capacity and the 95% warning |
 | My schedule | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used, Ended or Cancelled. A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
 | My events / Manage events | `/manage` | Clubs, admins | A club's own events; admins see every upcoming event |
 | New event | `/manage/new` | Clubs | Event details and one or more slots, each placed in an approved room booking |
@@ -273,7 +273,7 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/events/:id/slots` | host, admin | Add a slot `{ bookingId, startsAt, endsAt }` |
 | `PATCH` | `/api/events/:id/slots/:slotId` | host, admin | Move a slot to another booking (`{ bookingId }`) or change its time |
 | `DELETE` | `/api/events/:id/slots/:slotId` | host, admin | Remove a slot nobody has registered for |
-| `POST` | `/api/events/:id/slots/:slotId/register` | student, visitor | Register; the response carries the pass QR when there is one |
+| `POST` | `/api/events/:id/slots/:slotId/register` | student, visitor | Register; for a paid event the fee comes out of the wallet in the same transaction. The response carries `feePaise` and the pass QR when there is one |
 | `GET` | `/api/events/:id/footfall` | host, admin | Footfall per slot and per hour |
 | `GET` | `/api/passes/:id` | the holder | My pass with its QR token |
 | `GET` | `/api/passes/lookup?code=` | host, admin | Find a pass by the code under its QR |
@@ -460,6 +460,7 @@ The design, with diagrams, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). I
 
 - **Venues come from bookings.** A club or department books a room (admin approves), then creates the event with slots inside that booking. To move to a bigger room: book it, move the slots (`PATCH .../slots/:slotId { bookingId }`), then cancel the old booking.
 - **Registering is instant.** No approval; the seat limit is the room's capacity. The same person may register for several slots and for events at the same time, but not twice for one slot.
+- **Paid events take the fee from the wallet.** It moves to the `FEST_FEES` system wallet in the same transaction as the seat, so a full slot or a short balance leaves both untouched. The students' union settles `FEST_FEES` with clubs outside the app. There are no refunds, as registrations can't be cancelled. The ledger key is the slot, so one person can never pay twice for one slot, even with many tries at once.
 - **Passes:** visitors always get one; students get one on paid events, and on free events only if the organiser turned `studentPasses` on.
 - **Check-in** opens 3 hours before a slot and closes when it ends. A pass checks in once per event per day.
 
@@ -482,6 +483,8 @@ Errors you will see:
 | --- | --- |
 | `409 slot_full` | No seats left in that slot |
 | `409 already_registered` | You are already registered for that slot |
+| `409 insufficient_funds` / `wallet_frozen` | The wallet can't cover the entry fee. Nothing was paid and no seat was taken |
+| `409 fee_not_paid` | The organiser changed the fee just as you registered; try again |
 | `409 registration_closed` | The slot has ended |
 | `409 booking_not_usable` | The slot isn't inside an approved booking of the host's |
 | `409 slot_overlap` | Two slots in one booking overlap |
@@ -539,6 +542,7 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - `CHECK (balance >= 0)` on user wallets. The balance update locks the wallet row, so two payments racing for the same money run one after the other and the second is rejected (no double spend).
 - Every ledger transaction must carry an idempotency key, unique per user (`UNIQUE (initiated_by, idempotency_key)`). A payment retried after a network drop, or a double tap, cannot post twice. When identical requests arrive together, the second waits on the unique index until the first commits, then returns the first one's result.
 - The ledger is append-only: `UPDATE`, `DELETE` and `TRUNCATE` are blocked by triggers.
+- A paid registration must point at an `event_fee` payment, by the attendee, of exactly the event's fee from their wallet into `FEST_FEES`; a trigger refuses anything else, and one payment covers one registration (`UNIQUE`). The fee on the registration is copied from the event, never taken from the request.
 
 **Payment QRs and coupons**
 - A QR is checked against its HMAC signature before the database is asked anything. The signing key never reaches the database, which stores only a hash of each QR's nonce.
@@ -600,6 +604,7 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 | `0004_profile_details.sql` | Adds `users.student_id` (students only, unique whatever the case) and `users.faculty_adviser` (clubs and departments only) |
 | `0005_headline_venues.sql` | Adds `rooms.is_headline`, set for the auditorium and the library lawn stage |
 | `0006_coupon_orders.sql` | The `coupon_desk` role (DoSM), `coupon_offers`, and `coupon_orders` (ordered, then collected at the desk) with guard triggers |
+| `0007_event_fees.sql` | The `event_fee` ledger kind, the `FEST_FEES` system wallet, and each registration's fee and payment, checked by a trigger |
 
 - **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.
