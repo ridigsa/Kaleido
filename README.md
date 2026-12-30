@@ -55,6 +55,7 @@ Every account uses the password set in `SEED_PASSWORD` in `server/.env` (default
 | Department / organiser (Department of Computer Science) | `department@kaleido.test` |
 | Vendor / stall | `vendor@kaleido.test` |
 | Admin | `admin@kaleido.test` |
+| Coupon desk (DoSM, the Department of Sponsorship and Marketing) | `dosm@kaleido.test` |
 
 Visitors are people from outside who paid for fest entry. Another student body registers them and hands out their first password, so the platform has no sign-up page. Each visitor account starts with `must_change_password` on, and the API refuses everything except `/api/auth/me`, `/api/auth/change-password` and `/api/auth/logout-all` until a new password is chosen. Running `npm run seed` again resets the demo visitor to that state.
 
@@ -146,24 +147,25 @@ client/
 
 ## Roles and permissions
 
-Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is. Clubs and departments have no wallet: the students' union funds them outside the app.
+Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is. Clubs and departments have no wallet: the students' union funds them outside the app. DoSM, the Department of Sponsorship and Marketing, has its own **Coupon desk** role: it is the only body that issues coupons.
 
-| Permission | Student | Visitor | Club | Vendor | Admin |
-| --- | :-: | :-: | :-: | :-: | :-: |
-| Use wallet, see own history | ✓ | ✓ | | ✓ | |
-| Top up wallet | ✓ | ✓ | | | |
-| Buy coupons | ✓ | ✓ | | | |
-| Show a QR to pay (from the wallet or with a coupon) | ✓ | ✓ | | | |
-| Verify and redeem payment QRs at a stall | | | | ✓ | |
-| View rooms and availability | ✓ | | ✓ | ✓ | ✓ |
-| Request a room booking | | | ✓ | | |
-| See and cancel bookings (clubs: their own; admins: all) | | | ✓ | | ✓ |
-| Approve / reject bookings, manage rooms | | | | | ✓ |
-| Browse events, open event pages and posters | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Register for event slots, see my schedule and passes | ✓ | ✓ | | | |
-| Create and edit events, slots and posters; see footfall (clubs: their own; admins: all) | | | ✓ | | ✓ |
-| Revoke and reissue passes; check people in (clubs: at their own events; admins: all) | | | ✓ | | ✓ |
-| Dashboard, users, audit log | | | | | ✓ |
+| Permission | Student | Visitor | Club | Vendor | Admin | DoSM |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: |
+| Use wallet, see own history | ✓ | ✓ | | ✓ | | |
+| Top up wallet | ✓ | ✓ | | | | |
+| Order coupons from the wallet, collect them at the DoSM desk | ✓ | ✓ | | | | |
+| Show a QR to pay (from the wallet or with a coupon) | ✓ | ✓ | | | | |
+| Verify and redeem payment QRs at a stall | | | | ✓ | | |
+| Set out coupon offers, show the desk QR, see collections | | | | | | ✓ |
+| View rooms and availability | ✓ | | ✓ | ✓ | ✓ | |
+| Request a room booking | | | ✓ | | | |
+| See and cancel bookings (clubs: their own; admins: all) | | | ✓ | | ✓ | |
+| Approve / reject bookings, manage rooms | | | | | ✓ | |
+| Browse events, open event pages and posters | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Register for event slots, see my schedule and passes | ✓ | ✓ | | | | |
+| Create and edit events, slots and posters; see footfall (clubs: their own; admins: all) | | | ✓ | | ✓ | |
+| Revoke and reissue passes; check people in (clubs: at their own events; admins: all) | | | ✓ | | ✓ | |
+| Dashboard, users, audit log | | | | | ✓ | |
 
 ## Web app
 
@@ -231,6 +233,14 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/qr/:id` | the QR's holder | Is my QR still active, used (and where) or expired? |
 | `POST` | `/api/qr/verify` | vendor | Check a scanned QR and see what it pays, without using it |
 | `POST` | `/api/qr/redeem` | vendor | Redeem a scanned QR: money moves and the QR is used up |
+| `GET` | `/api/coupons` | student, visitor | Own orders still waiting at the DoSM desk, and own coupons (active, redeemed with the stall's name, or expired) |
+| `GET` | `/api/coupons/offers` | student, visitor | The coupons on offer now |
+| `POST` | `/api/coupons/orders` | student, visitor | `{ offerId }` with an `Idempotency-Key` header. Pays from the wallet; `201` with the order and new balance, `200` with `replayed: true` on a retry (see Coupons below) |
+| `POST` | `/api/coupons/orders/:id/collect` | the order's buyer | `{ payload }`: the desk QR the phone scanned. Makes the coupon; a second scan gets `200` and the same order |
+| `GET` | `/api/coupons/desk/qr` | DoSM | The desk's current QR: `{ payload, expiresAt, ttlSeconds }`, valid 30 seconds |
+| `GET` | `/api/coupons/desk/collections` | DoSM | What this desk handed over in the last 12 hours: coupon, value, time and the buyer's first name |
+| `GET` / `POST` | `/api/coupons/desk/offers` | DoSM | Every offer with waiting and collected counts / a new offer `{ label, valuePaise, validUntil }` (₹10 to ₹2,000) |
+| `PATCH` | `/api/coupons/desk/offers/:id` | DoSM | `{ isOpen }`: stop or restart orders. Paid orders are kept |
 | `GET` | `/api/rooms` | signed in | Rooms, smallest first. Add `startsAt` and `endsAt` to see which are free, and `minCapacity` to filter |
 | `GET` | `/api/rooms/:id/schedule` | signed in | A room's approved bookings (`from`, `to`; default the next 7 days) |
 | `POST` | `/api/rooms` | admin | Add a room |
@@ -353,6 +363,22 @@ The payer can poll `GET /api/qr/:id` to see when the QR has been paid.
 4. Writes the audit row.
 
 If two stalls scan the same QR at the same moment, the second update waits for the first and then matches nothing. If the payment fails, for example because the balance is too low, the claim rolls back with it.
+
+### Coupons
+
+Only DoSM issues coupons. It sets out offers (for example a ₹100 food court coupon), and students and guests order them in the app:
+
+1. **Order** (`POST /api/coupons/orders`): the value moves from the buyer's wallet to `COUPON_FLOAT` at once, in one transaction with the order and its audit row. The order is `ordered`. The `Idempotency-Key` works as for a top-up: a retry returns the first order, and a key reused for another offer gets `422 idempotency_key_reused`. Too little balance is `409 insufficient_funds`; a closed or past offer is `409 offer_closed`.
+2. **Collect at the desk**: the DoSM screen shows a QR (`KLC1.<desk>.<expiry>.<signature>`) that changes every 30 seconds. The buyer's phone scans it and sends it with `POST /api/coupons/orders/:id/collect`. The server checks the signature (its own key, so a payment QR can't pass), the expiry and that the desk account is still active, then locks the order, makes the coupon and marks the order `collected`, all in one transaction. A photo of the desk QR sent to someone elsewhere has expired by the time it arrives.
+3. **Spend**: the coupon is now like any other: `POST /api/qr` with `kind: "coupon"` at a stall.
+
+| Error | Meaning |
+| --- | --- |
+| `400 desk_qr_invalid` | Not a desk QR, edited, or the desk account was switched off |
+| `409 desk_qr_expired` | The QR on the desk screen has changed since; scan it again |
+| `404 order_not_found` | No such order of yours |
+
+Rejected desk QRs are written to the audit log. There are no refunds: an order that is never collected keeps its money in `COUPON_FLOAT`.
 
 ### Rooms and bookings
 
@@ -510,6 +536,7 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - A QR can live at most 15 minutes (`CHECK` constraint).
 - Every redemption, and every rejected one (forged, reused, expired, unpaid), is written to the audit log. The audit log never contains the QR text.
 - A coupon is spent by a conditional update (`WHERE status = 'active'`), so even two valid QRs for one coupon can't both spend it. A redeemed or voided coupon can never become active again, and its value and code cannot be edited.
+- A coupon order is collected under a row lock, and the coupon reuses the order's purchase transaction (unique in both tables), so five scans at once still make one coupon. A collected order can't change, an order's price can't be edited, and orders can't be deleted.
 
 **Bookings**
 - An exclusion constraint (`btree_gist`) makes two *approved* bookings for the same room with overlapping times impossible, even if two admins approve at the same instant. Competing *pending* requests are allowed, so clubs can ask for the same slot and an admin picks one.
@@ -557,6 +584,7 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 | `0003_events.sql` | Replaces the unused guest and pass sketch tables with events, slots, posters, registrations, passes and check-ins |
 | `0004_profile_details.sql` | Adds `users.student_id` (students only, unique whatever the case) and `users.faculty_adviser` (clubs and departments only) |
 | `0005_headline_venues.sql` | Adds `rooms.is_headline`, set for the auditorium and the library lawn stage |
+| `0006_coupon_orders.sql` | The `coupon_desk` role (DoSM), `coupon_offers`, and `coupon_orders` (ordered, then collected at the desk) with guard triggers |
 
 - **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.
@@ -569,4 +597,4 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 
 ## Database tables
 
-`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `qr_tokens`, `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).
+`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `coupon_offers`, `coupon_orders`, `qr_tokens`, `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).

@@ -79,6 +79,9 @@ erDiagram
   wallets ||--o{ ledger_entries : "moves"
   ledger_transactions ||--|{ ledger_entries : "has"
   users ||--o{ coupons : "holds"
+  coupon_offers ||--o{ coupon_orders : "ordered as"
+  users ||--o{ coupon_orders : "orders"
+  coupon_orders ||--o| coupons : "collected as"
   users ||--o{ qr_tokens : "shows"
   rooms ||--o{ bookings : "booked as"
   users ||--o{ bookings : "requests"
@@ -437,6 +440,9 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | The open event is a drawer named in the URL (`?event=`) | Back closes it, a link to it can be shared, and the event's own page still works in a new tab. |
 | A top-up's Idempotency-Key is made when the amount is chosen and kept until it succeeds | Pressing Add money again after a timeout or a 503 sends the same key, so the server returns the first result instead of charging twice. A new amount or a finished top-up gets a new key. |
 | A payment QR's countdown runs from when it arrived, by the phone's own clock, and its status is asked for every 3 seconds while it is active | A phone set to the wrong time still shows the right two minutes. Polling stops once the QR is used or expired, and one last check runs when time is up, in case it was scanned in the final seconds. |
+| Coupon orders are their own table, not a new coupon status | A coupon must exist and be spendable the moment it is made; an order is money paid for one not yet handed over. Keeping them apart left the coupon rules and triggers untouched. |
+| An order pays at once; the coupon is made at the desk | The money is safe in `COUPON_FLOAT` while the order waits, and the desk scan only has to prove the buyer was there. |
+| The desk QR is shared by the queue and changes every 30 seconds | One code on a screen serves a line of people. Its short life, not single use, stops a photo being collected from elsewhere, and its own signing key keeps it apart from payment QRs. |
 | Money in and out differ by sign and weight, not red and green | Red stays for errors, and the sign reads the same for colour-blind people and screen readers. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 

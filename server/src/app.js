@@ -11,6 +11,7 @@ import { walletRouter } from './routes/wallet.js';
 import { qrRouter } from './routes/qr.js';
 import { roomsRouter } from './routes/rooms.js';
 import { bookingsRouter } from './routes/bookings.js';
+import { couponsRouter } from './modules/coupons/routes.js';
 import { checkInsRouter, eventsRouter, passesRouter } from './modules/events/routes.js';
 import { errorHandler, notFound } from './middleware/error.js';
 import { requestId } from './middleware/request-id.js';
@@ -21,6 +22,7 @@ const API_ROUTERS = [
   ['/api/admin', adminRouter],
   ['/api/wallet', walletRouter],
   ['/api/qr', qrRouter],
+  ['/api/coupons', couponsRouter],
   ['/api/rooms', roomsRouter],
   ['/api/bookings', bookingsRouter],
   ['/api/events', eventsRouter],

@@ -29,6 +29,19 @@ export const DEMO_USERS = [
   },
   { email: 'vendor@kaleido.test', fullName: 'Chai Corner Owner', role: 'vendor', orgName: 'Chai Corner Stall' },
   { email: 'admin@kaleido.test', fullName: 'Fest Admin', role: 'admin' },
+  {
+    email: 'dosm@kaleido.test',
+    fullName: 'DoSM Coupon Desk',
+    role: 'coupon_desk',
+    orgName: 'Department of Sponsorship and Marketing',
+  },
+];
+
+// What DoSM has on offer in the demo. Valid for 30 days from seeding.
+export const DEMO_COUPON_OFFERS = [
+  { label: 'Snack coupon', valuePaise: 5_000 },
+  { label: 'Food court coupon', valuePaise: 10_000 },
+  { label: 'Merch coupon', valuePaise: 20_000 },
 ];
 
 // F101, F102 ... F109
@@ -102,7 +115,7 @@ export async function seed(client) {
         user.facultyAdviser ?? null,
       ],
     );
-    console.log(`  ${user.role.padEnd(8)} ${user.email}`);
+    console.log(`  ${user.role.padEnd(11)} ${user.email}`);
   }
   for (const room of CAMPUS_ROOMS) {
     await client.query(
@@ -119,6 +132,16 @@ export async function seed(client) {
     );
   }
   console.log(`  ${CAMPUS_ROOMS.length} rooms`);
+  // Offers are added once; one with the same name is left as it is.
+  for (const offer of DEMO_COUPON_OFFERS) {
+    await client.query(
+      `INSERT INTO coupon_offers (label, value_paise, valid_until, created_by)
+       SELECT $1, $2, now() + interval '30 days', id FROM users
+        WHERE email = 'dosm@kaleido.test' AND NOT EXISTS (SELECT 1 FROM coupon_offers WHERE label = $1)`,
+      [offer.label, offer.valuePaise],
+    );
+  }
+  console.log(`  ${DEMO_COUPON_OFFERS.length} coupon offers`);
   await seedDemoEvents(client);
 }
 
