@@ -171,7 +171,7 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 
 | Account | Side panel |
 | --- | --- |
-| Student | Events, My schedule, Wallet, Campus map, Profile |
+| Student | Events, My schedule, My QR, Wallet, Campus map, Profile |
 | Visitor | Events, My passes, Transactions, Campus map, Profile |
 | Club or department | My events, Room bookings, Gate check-in, Events, Profile |
 | Vendor | Wallet, Events, Profile |
@@ -183,13 +183,14 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | --- | --- | --- | --- |
 | Events | `/events` | Everyone | Search, chips for each fest day still to come and for the kind (headliners, clubs, departments), and a switch to group by club. Headliners (a slot in the main auditorium or on the library lawn) get their own row first. Each tile shows seats left, Filling fast or Full. A click opens the event in a drawer to register; the filters and the open event are kept in the URL |
 | Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot; organisers see registered/capacity and the 95% warning |
-| My schedule (visitors: My passes) | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used, Ended or Cancelled. A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
+| My schedule | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used, Ended or Cancelled. A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
 | My events / Manage events | `/manage` | Clubs, admins | A club's own events; admins see every upcoming event |
 | New event | `/manage/new` | Clubs | Event details and one or more slots, each placed in an approved room booking |
 | Manage event | `/manage/:id` | Clubs, admins | Edit details, upload a poster, add, move or remove slots, live footfall |
 | Gate | `/gate` | Clubs, admins | Check people in by camera or typed code; look up a pass to cancel it or issue a new QR |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests; admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick a time and headcount, see the free rooms, send a request |
+| My QR (visitors: My passes) | `/qr` | Students, visitors | Pay a stall: pick an amount (₹1 to ₹5,000), make a one-time QR and show it; it counts down its two minutes and turns to Used (with the stall's name) or Expired on its own, and the balance updates once a stall scans it. The next pass large, with its backup code, and every pass with its state; a pass opens full screen. Too little balance links to the wallet |
 | Wallet (visitors: Transactions) | `/wallet` | Students, visitors, vendors | Balance, money spent and number of top-ups (a stall sees money received instead). Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (merch, workshops, coupons) and the full history: filter by top-ups, payments or coupons, search by place, signed amounts, older lines on demand |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
 | Profile | `/profile` | Everyone | Name, email and club or department; change password; log out, or sign out on every device; what the role can do. `/account` opens it too |

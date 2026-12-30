@@ -426,7 +426,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Colour tokens by role (card, text, strong…), and dark mode swaps their values | Pages never name a palette colour, so one set of rules serves both themes. Dark mode swaps cream with forest and mist with moss, and every text pair keeps at least 4.5:1. |
 | Text goes on cards or at the top of the page, never on the low end of the ombre | The bottom of the gradient is too dark (light theme) or too light (dark theme) for text. The map credits sit inside their cards for that reason. |
 | Red only for errors and danger; warnings use a strong edge on a soft green | The five greens are the whole palette, and red keeps one meaning. |
-| Side panel per kind of account, still filtered by permission | The order and names fit each role (a visitor's schedule is "My passes"), and a page can't show to a role the server would refuse. |
+| Side panel per kind of account, still filtered by permission | The order and names fit each role (a visitor's My QR page is "My passes", as in the page draft), and a page can't show to a role the server would refuse. |
 | DM Sans bundled from npm, not loaded from a font service | The default Content Security Policy allows only fonts from the app itself, and no request leaves the campus network for it. |
 | Student ID and faculty adviser have no edit endpoint | They come from college records when the account is loaded. A CHECK keeps each on the right kind of account, and student IDs are unique whatever the letter case. |
 | The schedule's day runs 09:00 to 02:00, and a slot starting before 05:00 belongs to the night before | A midnight jam is part of that evening's programme, which is how people plan a fest night. The registrations table still shows each slot's real date. |
@@ -436,6 +436,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Events load 24 at a time with "Show more", not numbered pages | Headliners and the club groups read as one list; page numbers would cut a club's events in two. |
 | The open event is a drawer named in the URL (`?event=`) | Back closes it, a link to it can be shared, and the event's own page still works in a new tab. |
 | A top-up's Idempotency-Key is made when the amount is chosen and kept until it succeeds | Pressing Add money again after a timeout or a 503 sends the same key, so the server returns the first result instead of charging twice. A new amount or a finished top-up gets a new key. |
+| A payment QR's countdown runs from when it arrived, by the phone's own clock, and its status is asked for every 3 seconds while it is active | A phone set to the wrong time still shows the right two minutes. Polling stops once the QR is used or expired, and one last check runs when time is up, in case it was scanned in the final seconds. |
 | Money in and out differ by sign and weight, not red and green | Red stays for errors, and the sign reads the same for colour-blind people and screen readers. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 

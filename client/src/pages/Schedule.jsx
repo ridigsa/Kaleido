@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../api.js';
-import { useAuth } from '../auth.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
 import { Card, PageHeader, StatCard } from '../components/Page.jsx';
 import PassDialog from '../components/PassDialog.jsx';
@@ -11,9 +10,8 @@ import { formatDay, formatTime, formatTimeRange, hostName } from '../format.js';
 import { DAY_HOURS, DAY_START_HOUR, assignLanes, dayStart, festNightKey, passState, placeOnDay } from '../schedule.js';
 
 export default function Schedule() {
-  const { user } = useAuth();
-  // Visitors reach this page as "My passes"; it is the same page.
-  const title = user.role === 'visitor' ? 'My passes' : 'My schedule';
+  // A guest's "My passes" is the My QR page; this one is still open to them.
+  const title = 'My schedule';
   useDocumentTitle(title);
   const schedule = useQuery({ queryKey: ['schedule'], queryFn: () => api('/events/schedule') });
   const [open, setOpen] = useState(null);
@@ -188,9 +186,15 @@ const STATE_LABELS = {
   cancelled: { text: 'Cancelled', className: 'tag tag-full' },
 };
 
-function AllRegistrations({ registrations, onOpenPass }) {
+/** Every registration (or every pass, on My QR) with its pass state and a way to open it. */
+export function AllRegistrations({
+  registrations,
+  onOpenPass,
+  title = 'All registrations',
+  subtitle = "Registrations can't be cancelled.",
+}) {
   return (
-    <Card title="All registrations" subtitle="Registrations can't be cancelled.">
+    <Card title={title} subtitle={subtitle}>
       <div className="table-scroll">
         <table>
           <thead>

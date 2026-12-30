@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
 import { formatTimeRange } from '../format.js';
 import Dialog from './Dialog.jsx';
 
-export function PassQr({ token, code, className = 'qr' }) {
+export function PassQr({ token, code, className = 'qr', alt = `QR code for pass ${code}` }) {
   const [svg, setSvg] = useState(null);
   useEffect(() => {
     let current = true;
@@ -22,7 +22,7 @@ export function PassQr({ token, code, className = 'qr' }) {
     <img
       className={className}
       src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
-      alt={`QR code for pass ${code}`}
+      alt={alt}
     />
   );
 }

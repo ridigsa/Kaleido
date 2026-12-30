@@ -9,6 +9,7 @@ import ChangePassword from './pages/ChangePassword.jsx';
 import EventPage from './pages/EventPage.jsx';
 import Events from './pages/Events.jsx';
 import Login from './pages/Login.jsx';
+import MyQr from './pages/MyQr.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Profile from './pages/Profile.jsx';
 import Schedule from './pages/Schedule.jsx';
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="events" element={<Events />} />
         <Route path="events/:id" element={<EventPage />} />
         <Route path="schedule" element={<Allowed permission="event:register"><Schedule /></Allowed>} />
+        <Route path="qr" element={<Allowed permission="event:register"><MyQr /></Allowed>} />
         <Route path="manage" element={<Allowed permission="event:manage"><MyEvents /></Allowed>} />
         <Route path="manage/new" element={<Allowed permission="booking:request"><NewEvent /></Allowed>} />
         <Route path="manage/:id" element={<Allowed permission="event:manage"><ManageEvent /></Allowed>} />

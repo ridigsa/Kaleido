@@ -30,11 +30,11 @@ function scheduleOf(...registrations) {
 }
 
 describe('my schedule', () => {
-  it('is "My passes" for visitors, with the counts', async () => {
+  it('counts what you registered for', async () => {
     fakeApi({ ...signedInAs(users.visitor), ...scheduleOf(friday, midnight, sunday) });
     renderApp('/schedule');
 
-    expect(await screen.findByRole('heading', { name: 'My passes', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'My schedule', level: 1 })).toBeInTheDocument();
     expect((await screen.findByText('Registered')).nextElementSibling).toHaveTextContent('3');
   });
 

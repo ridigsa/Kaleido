@@ -13,9 +13,11 @@ import { Loading } from './States.jsx';
 // would turn away.
 const PAGES = {
   events: { to: '/events', label: 'Events', icon: 'calendar', permission: 'event:read' },
-  schedule: { to: '/schedule', label: 'My schedule', icon: 'clock', permission: 'event:register' },
-  passes: { to: '/schedule', label: 'My passes', icon: 'ticket', permission: 'event:register' },
-  map: { to: '/map', label: 'Campus map', icon: 'map' },
+  schedule: { to: '/schedule', label: 'My schedule', short: 'Schedule', icon: 'clock', permission: 'event:register' },
+  // A guest's passes live on the My QR page, as the page draft has it.
+  passes: { to: '/qr', label: 'My passes', icon: 'ticket', permission: 'event:register' },
+  myQr: { to: '/qr', label: 'My QR', icon: 'qr', permission: 'qr:create' },
+  map: { to: '/map', label: 'Campus map', short: 'Map', icon: 'map' },
   wallet: { to: '/wallet', label: 'Wallet', icon: 'wallet', permission: 'wallet:use' },
   // Guests see the same page under the name the draft gave it; "Transactions"
   // is too wide for a phone's tab bar, so the tab there says Wallet.
@@ -31,7 +33,7 @@ const PAGES = {
 
 // The side panel for each kind of account, in the order it is shown.
 const PANELS = {
-  student: ['events', 'schedule', 'wallet', 'map', 'profile'],
+  student: ['events', 'schedule', 'myQr', 'wallet', 'map', 'profile'],
   visitor: ['events', 'passes', 'transactions', 'map', 'profile'],
   club: ['myEvents', 'roomBookings', 'gate', 'events', 'profile'],
   vendor: ['wallet', 'events', 'profile'],
