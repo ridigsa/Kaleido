@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { createUser, pool, refuseProduction, startApi } from '../../../test/support.js';
 import {
+  addedSlot,
   approvedBooking,
+  approvedEvent,
   createOrganiser,
   eventWithSlot,
   hoursFromNow,
@@ -101,23 +103,29 @@ describe('the 95% warning', () => {
 describe('your registration rules', () => {
   test('the same slot twice is refused, but two slots of one event are fine', async () => {
     const roomId = (await eventWithSlot(api, { club, admin })).roomId;
-    const bookingId = await approvedBooking(api, { club, admin, roomId, from: hoursFromNow(30), to: hoursFromNow(34) });
-    const created = await api('/events', {
-      token: club.token,
-      body: {
-        title: 'Two Slot Workshop',
-        slots: [
-          { bookingId, startsAt: hoursFromNow(30), endsAt: hoursFromNow(31) },
-          { bookingId, startsAt: hoursFromNow(32), endsAt: hoursFromNow(33) },
-        ],
-      },
+    const eventId = await approvedEvent(api, { club, admin, fields: { title: 'Two Slot Workshop' } });
+    const bookingId = await approvedBooking(api, {
+      club,
+      admin,
+      eventId,
+      roomId,
+      from: hoursFromNow(30),
+      to: hoursFromNow(34),
     });
-    const [first, second] = created.body.slots.map((slot) => slot.id);
+    await addedSlot(api, { club, eventId, bookingId, startsAt: hoursFromNow(30), endsAt: hoursFromNow(31) });
+    const page = await addedSlot(api, {
+      club,
+      eventId,
+      bookingId,
+      startsAt: hoursFromNow(32),
+      endsAt: hoursFromNow(33),
+    });
+    const [first, second] = page.slots.map((slot) => slot.id);
     const [attendee] = await students(1, 'Two Slot Student');
 
-    const one = await registerFor(api, attendee, created.body.id, first);
-    const again = await registerFor(api, attendee, created.body.id, first);
-    const two = await registerFor(api, attendee, created.body.id, second);
+    const one = await registerFor(api, attendee, eventId, first);
+    const again = await registerFor(api, attendee, eventId, first);
+    const two = await registerFor(api, attendee, eventId, second);
 
     assert.equal(one.status, 201);
     assert.equal(again.status, 409);
@@ -172,25 +180,22 @@ describe('who gets a pass', () => {
     assert.equal(await passFor('student', { feePaise: 0, studentPasses: false }), null, 'student, free, passes off');
   });
 
-  test('the fee and the pass setting lock once anyone has registered', async () => {
+  test('the pass setting locks once anyone has registered; the fee is fixed from approval', async () => {
     const { event, slotId } = await eventWithSlot(api, { club, admin });
-    const before = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { feePaise: 2000 } });
+    const patch = (body) => api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body });
+    const before = await patch({ studentPasses: true });
     const [attendee] = await students(1, 'Lock Student');
-    await topUp(api, attendee, 2000);
     await registered(api, attendee, event.id, slotId);
 
-    const fee = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { feePaise: 0 } });
-    const passes = await api(`/events/${event.id}`, {
-      token: club.token,
-      method: 'PATCH',
-      body: { studentPasses: true },
-    });
-    const title = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { title: 'New Name' } });
+    const passes = await patch({ studentPasses: false });
+    const fee = await patch({ feePaise: 2000 });
+    const title = await patch({ title: 'New Name' });
 
     assert.equal(before.status, 200, 'free to change before anyone registers');
-    assert.equal(fee.status, 409);
-    assert.equal(fee.body.error.code, 'event_settings_locked');
     assert.equal(passes.status, 409);
+    assert.equal(passes.body.error.code, 'event_settings_locked');
+    assert.equal(fee.status, 409);
+    assert.equal(fee.body.error.code, 'event_fee_locked');
     assert.equal(title.status, 200, 'the title can still change');
     assert.equal(title.body.settingsLocked, true);
   });

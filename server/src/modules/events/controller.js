@@ -14,7 +14,7 @@ export async function listEvents(req, res) {
   const query = parseOr400(schemas.listEventsQuery, req.query);
   const { rows, total } = await service.listEvents({ user: req.user, ...query });
   res.json({
-    events: rows.map(toEventCard),
+    events: rows.map((row) => toEventCard(row, req.user)),
     page: query.page,
     pageSize: query.pageSize,
     total,
@@ -35,6 +35,12 @@ export async function createEvent(req, res) {
   res.status(201).json(toEventPage(await service.createEvent({ user: req.user, input, req })));
 }
 
+export async function reviewEvent(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const { decision, note } = parseOr400(schemas.reviewEventBody, req.body);
+  res.json(toEventPage(await service.reviewEvent({ user: req.user, eventId: id, decision, note, req })));
+}
+
 export async function updateEvent(req, res) {
   const { id } = parseOr400(schemas.eventParams, req.params);
   const changes = parseOr400(schemas.updateEventBody, req.body);
@@ -43,7 +49,7 @@ export async function updateEvent(req, res) {
 
 export async function getPoster(req, res) {
   const { id } = parseOr400(schemas.eventParams, req.params);
-  const poster = await service.getPoster({ eventId: id });
+  const poster = await service.getPoster({ user: req.user, eventId: id });
   res.set({
     'Content-Type': poster.mime_type,
     'Cache-Control': 'private, max-age=300',
@@ -173,10 +179,17 @@ function posterUrl(row) {
   return row.poster_etag ? `/api/events/${row.id}/poster?v=${row.poster_etag.slice(0, 16)}` : null;
 }
 
-function toEventCard(row) {
+// Where an event request stands. Only the host and admins see this: everyone
+// else only ever sees approved events.
+function toReview(row) {
+  return { status: row.review_status, note: row.review_note, at: row.reviewed_at };
+}
+
+function toEventCard(row, viewer) {
   return {
     id: row.id,
     title: row.title,
+    eventType: row.event_type,
     host: toHost(row),
     feePaise: row.fee_paise,
     startsAt: row.starts_at,
@@ -189,6 +202,9 @@ function toEventCard(row) {
     // Seats left across the slots still to come, and whether one is 80% taken.
     seatsLeft: row.seats_left,
     fillingFast: row.filling_fast,
+    ...(service.canManage(viewer, row.host_id)
+      ? { preferredStartsAt: row.preferred_starts_at, review: toReview(row) }
+      : {}),
   };
 }
 
@@ -196,14 +212,22 @@ function toEventPage({ event, slots, organiserView }) {
   return {
     id: event.id,
     title: event.title,
+    eventType: event.event_type,
     details: event.details,
     host: toHost(event),
     feePaise: event.fee_paise,
     studentPasses: event.student_passes,
     posterUrl: posterUrl(event),
     canManage: organiserView,
-    // Organisers: once anyone registers, the fee and student passes are fixed.
-    ...(organiserView ? { settingsLocked: event.has_registrations } : {}),
+    // Organisers: once anyone registers, the fee and student passes are fixed,
+    // and once an admin approves the event, the fee is.
+    ...(organiserView
+      ? {
+          settingsLocked: event.has_registrations,
+          preferredStartsAt: event.preferred_starts_at,
+          review: toReview(event),
+        }
+      : {}),
     slots: slots.map((slot, i) => toSlot(slot, i + 1, organiserView)),
   };
 }

@@ -7,8 +7,22 @@ import { festDateTime, festDayKey, formatTime, formatTimeRange } from '../format
 import { TextField } from './Field.jsx';
 
 // The same limits the server applies (server/src/modules/events/schemas.js).
-export const MAX_SLOTS = 20;
 const MAX_FEE_PAISE = 10_000_000;
+
+/** The kinds of event a club can ask to host, as the server names them. */
+export const EVENT_TYPES = [
+  ['competition', 'Competition'],
+  ['workshop', 'Workshop'],
+  ['performance', 'Performance'],
+  ['talk', 'Talk'],
+  ['exhibition', 'Exhibition'],
+  ['other', 'Other'],
+];
+
+export const eventTypeLabel = (type) => EVENT_TYPES.find(([value]) => value === type)?.[1] ?? 'Other';
+
+/** Where an event request stands, in words. */
+export const REVIEW_LABELS = { pending: 'Waiting for approval', approved: 'Approved', rejected: 'Not approved' };
 
 /** "150" or "99.50" rupees as paise, without floating-point rounding. */
 export function rupeesToPaise(text) {
@@ -20,6 +34,10 @@ export const paiseToRupees = (paise) => (paise % 100 === 0 ? String(paise / 100)
 
 export const settingsSchema = z.object({
   title: z.string().trim().min(1, 'Give the event a name').max(120, 'Keep the name under 120 characters'),
+  eventType: z.enum(
+    EVENT_TYPES.map(([value]) => value),
+    'Pick the type of event',
+  ),
   details: z.string().trim().max(5000, 'Keep the details under 5,000 characters'),
   fee: z
     .string()
@@ -56,31 +74,46 @@ export const slotToForm = (slot) => ({
   end: formatTime(slot.endsAt),
 });
 
+const feeText = (paise) => (paise === 0 ? 'free' : `₹${paiseToRupees(paise)}`);
+
 /**
- * Title, details, fee and student passes. With `locked` (someone has
- * registered) the fee and passes are shown, not editable.
+ * Title, type, details, fee and student passes. With `feeLocked` (an admin
+ * approved the event) the fee is shown, not editable; with `locked` (someone
+ * has registered) the fee and passes both are.
  */
-export function SettingsFields({ register, errors, watch, locked = false, current }) {
-  const paid = !locked && /^\d/.test(watch('fee') ?? '') && rupeesToPaise(watch('fee')) > 0;
+export function SettingsFields({ register, errors, watch, locked = false, feeLocked = false, current }) {
+  const paid = feeLocked
+    ? current.feePaise > 0
+    : /^\d/.test(watch('fee') ?? '') && rupeesToPaise(watch('fee')) > 0;
   return (
     <>
       <TextField label="Event name" error={errors.title} {...register('title')} />
+      <TextField label="Type of event" as="select" error={errors.eventType} {...register('eventType')}>
+        {EVENT_TYPES.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </TextField>
       <TextField label="Details" as="textarea" rows={5} error={errors.details} {...register('details')} />
       {locked ? (
         <p className="muted small">
-          Entry fee {current.feePaise === 0 ? 'free' : `₹${paiseToRupees(current.feePaise)}`} · student passes{' '}
-          {current.studentPasses ? 'on' : 'off'}. These are fixed now that people have registered, so nobody&apos;s
-          pass changes under them.
+          Entry fee {feeText(current.feePaise)} · student passes {current.studentPasses ? 'on' : 'off'}. These are fixed
+          now that people have registered, so nobody&apos;s pass changes under them.
         </p>
       ) : (
         <>
-          <TextField
-            label="Entry fee in rupees"
-            inputMode="decimal"
-            hint="0 for free. Shown to attendees; Kaleido doesn't collect it."
-            error={errors.fee}
-            {...register('fee')}
-          />
+          {feeLocked ? (
+            <p className="muted small">Entry fee {feeText(current.feePaise)}, as an admin approved it. It can&apos;t change now.</p>
+          ) : (
+            <TextField
+              label="Entry fee in rupees"
+              inputMode="decimal"
+              hint="0 for free. Attendees pay it from their wallet when they register. It is fixed once an admin approves the event."
+              error={errors.fee}
+              {...register('fee')}
+            />
+          )}
           <div className="check-field">
             <input id="student-passes" type="checkbox" aria-describedby="student-passes-hint" {...register('studentPasses')} />
             <label htmlFor="student-passes">Give registered students a pass with a QR code</label>
@@ -96,8 +129,12 @@ export function SettingsFields({ register, errors, watch, locked = false, curren
   );
 }
 
-/** The host's approved room bookings that haven't ended: the places a slot can go. */
-export function useUsableBookings(hostId) {
+/**
+ * The approved room bookings for this event that haven't ended: the places a
+ * slot can go. Bookings from before events needed approval name no event and
+ * count for any event of their host.
+ */
+export function useUsableBookings(event) {
   const bookings = useQuery({
     queryKey: ['bookings', 'approved'],
     queryFn: () => api('/bookings?status=approved').then((data) => data.bookings),
@@ -105,18 +142,24 @@ export function useUsableBookings(hostId) {
   const usable = useMemo(
     () =>
       (bookings.data ?? []).filter(
-        (booking) => booking.requestedBy.id === hostId && new Date(booking.endsAt) > new Date(),
+        (booking) =>
+          booking.requestedBy.id === event.host.id &&
+          (booking.event === null || booking.event?.id === event.id) &&
+          new Date(booking.endsAt) > new Date(),
       ),
-    [bookings.data, hostId],
+    [bookings.data, event.host.id, event.id],
   );
   return { ...bookings, usable };
 }
 
-export function NoBookingsYet() {
+/** The room request form, set to this event. */
+export const bookRoomLink = (eventId) => `/bookings/new?${new URLSearchParams({ event: eventId })}`;
+
+export function NoBookingsYet({ eventId }) {
   return (
     <p className="warning small">
-      Slots go inside an approved room booking, and there is none yet.{' '}
-      <Link to="/bookings/new">Request a room</Link>, and once an admin approves it, come back to add the slot.
+      Slots go inside an approved room booking for this event, and there is none yet.{' '}
+      <Link to={bookRoomLink(eventId)}>Book a room</Link>, and once an admin approves it, come back to add the slot.
     </p>
   );
 }

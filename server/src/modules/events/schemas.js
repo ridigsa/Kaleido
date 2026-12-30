@@ -2,13 +2,19 @@ import { z } from 'zod';
 import { isoDateTime } from '../../lib/validation.js';
 
 export const EVENT_LIMITS = Object.freeze({
-  maxSlots: 20,
   maxFeePaise: 10_000_000, // Rs 1,00,000
   pageSize: 20,
   maxPageSize: 50,
 });
 
+/** What kind of event a club asks to host. */
+export const EVENT_TYPES = Object.freeze(['competition', 'workshop', 'performance', 'talk', 'exhibition', 'other']);
+export const REVIEW_STATUSES = Object.freeze(['pending', 'approved', 'rejected']);
+
 const title = z.string().trim().min(1).max(120);
+const eventType = z.enum(EVENT_TYPES);
+// The day and time the club would like. The room booking sets the real times.
+const preferredStartsAt = isoDateTime.nullable();
 const details = z.string().trim().max(5000);
 const feePaise = z.number().int('feePaise is a whole number of paise').min(0).max(EVENT_LIMITS.maxFeePaise);
 
@@ -39,29 +45,42 @@ export const listEventsQuery = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+    // Event requests by review status: the host's own with mine, or any club's for an admin.
+    review: z.enum(REVIEW_STATUSES).optional(),
   })
   .refine((q) => !q.from || !q.to || Date.parse(q.to) > Date.parse(q.from), {
     error: 'to must be after from',
     path: ['to'],
   });
 
+// An event request. Slots come later: once an admin approves the event, the
+// club books a room for it and adds slots inside that booking.
 export const createEventBody = z
   .object({
     title,
+    eventType: eventType.default('other'),
+    preferredStartsAt: preferredStartsAt.default(null),
     details: details.default(''),
     feePaise: feePaise.default(0),
     studentPasses: z.boolean().default(false),
-    slots: z.array(slotInput).min(1, 'Add at least one slot').max(EVENT_LIMITS.maxSlots),
     // Admins create events on behalf of a club or department.
     hostId: z.uuid().optional(),
   })
   .strict();
 
 export const updateEventBody = z
-  .object({ title, details, feePaise, studentPasses: z.boolean() })
+  .object({ title, eventType, preferredStartsAt, details, feePaise, studentPasses: z.boolean() })
   .partial()
   .strict()
   .refine((body) => Object.keys(body).length > 0, { error: 'Nothing to change' });
+
+// An admin's decision on an event request. A rejection tells the club why.
+export const reviewEventBody = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('approve'), note: z.string().trim().max(500).optional() }).strict(),
+  z
+    .object({ decision: z.literal('reject'), note: z.string().trim().min(3, 'Give the club a reason').max(500) })
+    .strict(),
+]);
 
 export const addSlotBody = slotInput;
 

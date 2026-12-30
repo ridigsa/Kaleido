@@ -17,8 +17,17 @@ const CONSTRAINT_ERRORS = {
   event_settings_locked: [409, 'event_settings_locked', null],
   booking_has_event_slots: [409, 'booking_has_slots', null],
   event_host_is_organiser: [422, 'host_not_organiser', null],
+  // Event approval (0008). The service checks these first; the database is the backstop.
+  event_slot_needs_approval: [409, 'event_not_approved', null],
+  booking_needs_approved_event: [409, 'event_not_approved', null],
+  event_review_final: [409, 'event_review_final', null],
+  event_review_starts_pending: [409, 'not_allowed', null],
+  event_reviewer_is_admin: [403, 'forbidden', null],
+  event_rejection_has_note: [422, 'note_required', 'Give the club a reason for turning the event down'],
+  event_fee_approved: [409, 'event_fee_locked', null],
+  booking_event_fixed: [409, 'not_allowed', null],
   registration_attendee_role: [403, 'forbidden', null],
-  // Only on a race with the organiser changing the fee, or SQL by hand.
+  // Only from SQL by hand: the fee is fixed from approval, before anyone can register.
   registration_fee_paid: [409, 'fee_not_paid', 'The entry fee has to be paid from your wallet to register. Try again'],
   pass_revoked_final: [409, 'pass_revoked', null],
   check_in_pass_active: [409, 'pass_revoked', null],

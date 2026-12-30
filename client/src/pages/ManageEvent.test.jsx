@@ -4,25 +4,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError, fakeApi, renderApp, signedInAs, users } from '../test/fake-api.jsx';
 import { eventPage, slot } from '../test/fixtures.js';
 
-// Two approved bookings of the club's: the slot's current one and a bigger room.
+const approvedBooking = (overrides) => ({
+  id: 'b-lawns',
+  room: { id: 'r1', name: 'Library Lawns Stage', building: null, capacity: 100 },
+  event: { id: 'e1', title: 'Street Play Night' },
+  startsAt: '2030-01-15T11:30:00.000Z',
+  endsAt: '2030-01-15T15:00:00.000Z',
+  status: 'approved',
+  requestedBy: { id: users.club.id, name: users.club.fullName, orgName: users.club.orgName },
+  ...overrides,
+});
+
+// The club's approved bookings: two for this event (the slot's current one
+// and a bigger room) and one for another event, which a slot can't use.
 const approvedBookings = [
-  {
-    id: 'b-lawns',
-    room: { id: 'r1', name: 'Library Lawns Stage', building: null, capacity: 100 },
-    startsAt: '2030-01-15T11:30:00.000Z',
-    endsAt: '2030-01-15T15:00:00.000Z',
-    status: 'approved',
-    requestedBy: { id: users.club.id, name: users.club.fullName, orgName: users.club.orgName },
-  },
-  {
-    id: 'b-oat',
-    room: { id: 'r2', name: 'OAT', building: null, capacity: 1500 },
-    startsAt: '2030-01-15T11:30:00.000Z',
-    endsAt: '2030-01-15T15:00:00.000Z',
-    status: 'approved',
-    requestedBy: { id: users.club.id, name: users.club.fullName, orgName: users.club.orgName },
-  },
+  approvedBooking(),
+  approvedBooking({ id: 'b-oat', room: { id: 'r2', name: 'OAT', building: null, capacity: 1500 } }),
+  approvedBooking({
+    id: 'b-hall',
+    room: { id: 'r3', name: 'Main Hall', building: null, capacity: 600 },
+    event: { id: 'e2', title: 'Open Mic Evening' },
+  }),
 ];
+
+const pendingReview = { status: 'pending', note: null, at: null };
 
 const organiserSlot = (overrides) =>
   slot({
@@ -108,8 +113,8 @@ describe('managing an event', () => {
     ]);
   });
 
-  it('turns a typed fee into paise', async () => {
-    const event = managedEvent();
+  it('turns a typed fee into paise while the request waits for approval', async () => {
+    const event = managedEvent({ review: pendingReview, slots: [] });
     const calls = fakeApi(manageRoutes(event, { 'PATCH /api/events/:id': ({ body }) => ({ ...event, ...body }) }));
     const user = userEvent.setup();
     renderApp('/manage/e1');
@@ -163,6 +168,7 @@ describe('managing an event', () => {
 
     await user.click(within(slots).getByRole('button', { name: 'Change' }));
     const editor = await within(slots).findByRole('form', { name: 'Change slot 1' });
+    expect(within(editor).queryByRole('option', { name: /Main Hall/ })).not.toBeInTheDocument();
     await user.selectOptions(within(editor).getByLabelText('Room booking'), 'b-oat');
     await user.click(within(editor).getByRole('button', { name: 'Save slot' }));
 
@@ -215,5 +221,95 @@ describe('managing an event', () => {
 
     expect(await screen.findByText(/Only the club or department hosting this event/)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Details' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the approval of an event', () => {
+  it('shows a request waiting for approval, with no slots or footfall until then', async () => {
+    const event = managedEvent({
+      review: pendingReview,
+      eventType: 'workshop',
+      feePaise: 20000,
+      preferredStartsAt: '2030-01-15T12:30:00.000Z',
+      slots: [],
+    });
+    fakeApi(manageRoutes(event));
+    renderApp('/manage/e1');
+
+    const approval = (await screen.findByRole('heading', { name: 'Approval' })).closest('section');
+    expect(approval).toHaveTextContent('Waiting for approval');
+    expect(approval).toHaveTextContent('Workshop · ₹200 entry · preferred Tue, 15 Jan, 18:00');
+    expect(approval).toHaveTextContent('Once it is approved, you can book a room and add slots.');
+    expect(within(approval).queryByRole('button', { name: 'Approve event' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Slots' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Footfall' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'See it as attendees do' })).not.toBeInTheDocument();
+  });
+
+  it('shows the admin note on a request that was turned down', async () => {
+    const note = 'Open fires are not allowed on campus after 10 pm.';
+    fakeApi(manageRoutes(managedEvent({ review: { status: 'rejected', note, at: '2030-01-02T05:00:00.000Z' }, slots: [] })));
+    renderApp('/manage/e1');
+
+    const approval = (await screen.findByRole('heading', { name: 'Approval' })).closest('section');
+    expect(approval).toHaveTextContent('Not approved');
+    expect(approval).toHaveTextContent(`Admin note: ${note}`);
+    expect(within(approval).getByRole('link', { name: 'Send a new request' })).toHaveAttribute('href', '/manage/new');
+  });
+
+  it('offers to book a room once approved, with the fee fixed', async () => {
+    fakeApi(manageRoutes(managedEvent({ feePaise: 15000 })));
+    renderApp('/manage/e1');
+
+    const approval = (await screen.findByRole('heading', { name: 'Approval' })).closest('section');
+    expect(within(approval).getByRole('link', { name: 'Book a room' })).toHaveAttribute('href', '/bookings/new?event=e1');
+    const details = screen.getByRole('heading', { name: 'Details' }).closest('section');
+    expect(within(details).queryByLabelText('Entry fee in rupees')).not.toBeInTheDocument();
+    expect(details).toHaveTextContent("Entry fee ₹150, as an admin approved it. It can't change now.");
+  });
+
+  it('lets an admin approve, or turn it down only with a note', async () => {
+    const event = managedEvent({ review: pendingReview, slots: [] });
+    const calls = fakeApi({
+      ...manageRoutes(event),
+      ...signedInAs(users.admin),
+      'POST /api/events/:id/review': ({ body }) =>
+        managedEvent({ review: { status: 'rejected', note: body.note, at: '2030-01-02T05:00:00.000Z' }, slots: [] }),
+    });
+    const user = userEvent.setup();
+    renderApp('/manage/e1');
+
+    const approval = (await screen.findByRole('heading', { name: 'Approval' })).closest('section');
+    await user.click(within(approval).getByRole('button', { name: 'Turn it down' }));
+    expect(within(approval).getByText('Give the club a reason')).toBeInTheDocument();
+    expect(writes(calls)).toHaveLength(0);
+
+    await user.type(within(approval).getByLabelText('Note to the club'), 'Clashes with the main stage show');
+    await user.click(within(approval).getByRole('button', { name: 'Turn it down' }));
+
+    expect(await within(approval).findByText('Not approved')).toBeInTheDocument();
+    expect(writes(calls)).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        path: '/api/events/e1/review',
+        body: { decision: 'reject', note: 'Clashes with the main stage show' },
+      }),
+    ]);
+  });
+
+  it('sends an approval without a note when none is typed', async () => {
+    const event = managedEvent({ review: pendingReview, slots: [] });
+    const calls = fakeApi({
+      ...manageRoutes(event),
+      ...signedInAs(users.admin),
+      'POST /api/events/:id/review': () => managedEvent({ slots: [] }),
+    });
+    const user = userEvent.setup();
+    renderApp('/manage/e1');
+
+    await user.click(await screen.findByRole('button', { name: 'Approve event' }));
+
+    expect(await screen.findByRole('heading', { name: 'Slots' })).toBeInTheDocument();
+    expect(writes(calls)[0].body).toEqual({ decision: 'approve' });
   });
 });

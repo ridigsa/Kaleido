@@ -21,6 +21,8 @@ export const BOOKING_LIMITS = Object.freeze({ minMinutes: 15, maxHours: 12, maxR
 
 const requestBody = z
   .object({
+    // The approved event the room is for.
+    eventId: z.uuid(),
     roomId: z.uuid(),
     title: z.string().trim().min(1).max(120).optional(),
     purpose: z.string().trim().min(3).max(2000),
@@ -55,13 +57,12 @@ const requestBody = z
         message: `A booking lasts at most ${BOOKING_LIMITS.maxHours} hours`,
       });
     }
-  })
-  // The event name defaults to the first line of the purpose.
-  .transform((b) => ({ ...b, title: b.title ?? b.purpose.split('\n')[0].slice(0, 120) }));
+  });
 
 const listQuery = z.object({
   status: z.enum(BOOKING_STATUSES).optional(),
   roomId: z.uuid().optional(),
+  eventId: z.uuid().optional(),
   from: isoDateTime.optional(),
   to: isoDateTime.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
@@ -73,13 +74,14 @@ const rejectBody = z.object({ note: z.string().trim().min(3, 'Give the club a re
 const cancelBody = z.object({ reason: z.string().trim().max(500).optional() }).default({});
 
 // POST /api/bookings   (club)
-// { roomId, title?, purpose, startsAt, endsAt, expectedHeadcount, requirements?, notes? }
+// { eventId, roomId, title?, purpose, startsAt, endsAt, expectedHeadcount, requirements?, notes? }
+// The event must be the club's own and approved by an admin; the title defaults to its name.
 bookingsRouter.post('/', requirePermission('booking:request'), async (req, res) => {
   const booking = parseOr400(requestBody, req.body);
   res.status(201).json(await requestBooking({ club: req.user, booking, req }));
 });
 
-// GET /api/bookings?status=&roomId=&from=&to=&limit=   clubs: their own; admins: all
+// GET /api/bookings?status=&roomId=&eventId=&from=&to=&limit=   clubs: their own; admins: all
 bookingsRouter.get('/', requirePermission('booking:read'), async (req, res) => {
   const q = parseOr400(listQuery, req.query);
   res.json({ bookings: await listBookings({ user: req.user, ...q }) });

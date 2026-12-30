@@ -158,12 +158,13 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Verify and redeem payment QRs at a stall | | | | ✓ | | |
 | Set out coupon offers, show the desk QR, see collections | | | | | | ✓ |
 | View rooms and availability | ✓ | | ✓ | ✓ | ✓ | |
-| Request a room booking | | | ✓ | | | |
+| Request events, and room bookings for the approved ones | | | ✓ | | | |
 | See and cancel bookings (clubs: their own; admins: all) | | | ✓ | | ✓ | |
 | Approve / reject bookings, manage rooms | | | | | ✓ | |
+| Approve / reject event requests | | | | | ✓ | |
 | Browse events, open event pages and posters | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Register for event slots, see my schedule and passes | ✓ | ✓ | | | | |
-| Create and edit events, slots and posters; see footfall (clubs: their own; admins: all) | | | ✓ | | ✓ | |
+| Edit events and posters; once approved, add slots and see footfall (clubs: their own; admins: all) | | | ✓ | | ✓ | |
 | Revoke and reissue passes; check people in (clubs: at their own events; admins: all) | | | ✓ | | ✓ | |
 | Dashboard, users, audit log | | | | | ✓ | |
 
@@ -187,12 +188,12 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Events | `/events` | Everyone | Search, chips for each fest day still to come and for the kind (headliners, clubs, departments), and a switch to group by club. Headliners (a slot in the main auditorium or on the library lawn) get their own row first. Each tile shows seats left, Filling fast or Full. A click opens the event in a drawer to register; the filters and the open event are kept in the URL |
 | Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot. For a paid event the fee is shown as paid from the wallet, and Register asks once more ("Pay ₹150 and register") before any money moves; too little balance links to the wallet. Organisers see registered/capacity and the 95% warning |
 | My schedule | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used, Ended or Cancelled. A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
-| My events / Manage events | `/manage` | Clubs, admins | A club's own events; admins see every upcoming event |
-| New event | `/manage/new` | Clubs | Event details and one or more slots, each placed in an approved room booking |
-| Manage event | `/manage/:id` | Clubs, admins | Edit details, upload a poster, add, move or remove slots, live footfall |
+| My events / Manage events | `/manage` | Clubs, admins | A club's own events, a request marked Waiting for approval or Not approved; admins see the requests waiting for them first, then every upcoming event |
+| Request an event | `/manage/new` | Clubs | Name, type, details, fee, student passes and an optional preferred day and time. An admin approves it or turns it down with a note |
+| Manage event | `/manage/:id` | Clubs, admins | Where the request stands: an admin approves it here, or turns it down with a note the club then sees. Edit details and upload a poster; once approved, book a room, add, move or remove slots, and see live footfall. The fee is fixed once approved |
 | Gate | `/gate` | Clubs, admins | Check people in by camera or typed code; look up a pass to cancel it or issue a new QR |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests; admins approve or reject pending ones |
-| Request a room | `/bookings/new` | Clubs | Pick a time and headcount, see the free rooms, send a request |
+| Request a room | `/bookings/new` | Clubs | Pick one of your approved events, a time (an event's preferred time fills in) and a headcount, see the free rooms, send a request |
 | My QR (visitors: My passes) | `/qr` | Students, visitors | Pay a stall: pick an amount (₹1 to ₹5,000), make a one-time QR and show it; it counts down its two minutes and turns to Used (with the stall's name) or Expired on its own, and the balance updates once a stall scans it. The next pass large, with its backup code, and every pass with its state; a pass opens full screen. Too little balance links to the wallet |
 | Wallet (visitors: Transactions) | `/wallet` | Students, visitors, vendors | Balance, money spent and number of top-ups (a stall sees money received instead). Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (merch, workshops, coupons) and the full history: filter by top-ups, payments or coupons, search by place, signed amounts, older lines on demand |
 | Coupons | `/coupons` | Students, visitors | Active coupons, used ones and what the active ones are worth. Orders waiting at the DoSM desk come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. If the camera won't work, the six-character code under the desk QR can be typed instead. Each active coupon shows its value, last day and code, and Show QR makes a one-time QR to spend it at a stall, which turns Used on its own. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Used and expired coupons are listed last. No refunds |
@@ -205,7 +206,7 @@ Every screen has a loading, an empty and an error state. An error shows the serv
 
 ### Try the event flow
 
-After `npm run seed`, three demo events exist. Open Mic Evening starts within the hour, and check-in opens 3 hours before a slot, so its gate is open straight away.
+After `npm run seed`, three approved demo events are listed. Open Mic Evening starts within the hour, and check-in opens 3 hours before a slot, so its gate is open straight away.
 
 1. Sign in as the student, open Open Mic Evening and register. On My schedule, Up next has an Open pass button that shows the pass QR and its code.
 2. In another browser (or a private window), sign in as the club and open **Gate**. Name the gate, then type the student's code. The card turns green: "Admitted".
@@ -214,6 +215,14 @@ After `npm run seed`, three demo events exist. Open Mic Evening starts within th
 5. Open **My events**, then Open Mic Evening, to see the check-in in the footfall tables.
 
 The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
+
+### Try the approval flow
+
+The seed also adds two requests from the club: Robotics Showcase waits for approval, and Midnight Bonfire Jam was turned down with a note.
+
+1. Sign in as the club and open **My events**, then **Request an event**. Give it a name, a type, a fee and a preferred day, and send it. The page says Waiting for approval, with no slots yet.
+2. Sign in as the admin and open **Manage events**. The request is under Waiting for approval. Open it and press **Approve event**, or type a note and press **Turn it down**.
+3. Back as the club, open the event: **Book a room** opens the room request for it, starting from the preferred time. Once the admin approves the room under **Room bookings**, add the slots on the event page.
 
 ### Try the coupon flow
 
@@ -257,20 +266,21 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/rooms/:id/schedule` | signed in | A room's approved bookings (`from`, `to`; default the next 7 days) |
 | `POST` | `/api/rooms` | admin | Add a room |
 | `PATCH` | `/api/rooms/:id` | admin | Change a room, or close it with `isActive: false` |
-| `POST` | `/api/bookings` | club | Request a room (see below) |
-| `GET` | `/api/bookings` | club, admin | Bookings, filtered by `status`, `roomId`, `from`, `to`. Clubs see only their own |
+| `POST` | `/api/bookings` | club | Request a room for one of your approved events (see below) |
+| `GET` | `/api/bookings` | club, admin | Bookings, filtered by `status`, `roomId`, `eventId`, `from`, `to`. Clubs see only their own. Each names its `event` |
 | `GET` | `/api/bookings/:id` | club, admin | One booking, with its review and cancellation |
 | `POST` | `/api/bookings/:id/approve` | admin | Approve a pending request (`{ note? }`) |
 | `POST` | `/api/bookings/:id/reject` | admin | Reject a pending request (`{ note }`, required) |
 | `POST` | `/api/bookings/:id/cancel` | club (own), admin | Withdraw a pending or approved booking before it starts (`{ reason? }`) |
-| `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `show=headliners\|clubs\|departments`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true`. Each event says if it is a `headliner`, its `seatsLeft` in slots still to come, and `fillingFast` (a slot at least 80% taken but not full) |
+| `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `show=headliners\|clubs\|departments`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true` for their own, requests included, and `review=pending\|approved\|rejected` to pick by status; an admin asking `review=pending` without `mine` gets every club's requests, the queue to approve. Only approved events are listed for anyone else. Each event says if it is a `headliner`, its `seatsLeft` in slots still to come, and `fillingFast` (a slot at least 80% taken but not full); the host and admins also see its `review` |
 | `GET` | `/api/events/days` | signed in | Fest days still to come that have events, with how many each has (two weeks at most) |
-| `POST` | `/api/events` | club, admin | Create an event with its slots (see below) |
+| `POST` | `/api/events` | club, admin | Request an event (see below). It waits for an admin; one an admin creates is approved at once |
+| `POST` | `/api/events/:id/review` | admin | Approve or reject a request: `{ decision: "approve" \| "reject", note }`, the note needed to reject. Final |
 | `GET` | `/api/events/schedule` | student, visitor | My registrations in time order, with pass QRs and when each pass was last checked in (`lastCheckedInAt`) |
-| `GET` | `/api/events/:id` | signed in | The event page: details, fee, slots. The host and admins also see seat counts and the 95% warning |
-| `PATCH` | `/api/events/:id` | host, admin | Change `title`, `details`, `feePaise`, `studentPasses` (the last two lock once anyone registers) |
+| `GET` | `/api/events/:id` | signed in | The event page: details, type, fee, slots. A request still waiting, or turned down, is shown only to its host and admins, who also see its `review` (status, note), seat counts and the 95% warning |
+| `PATCH` | `/api/events/:id` | host, admin | Change `title`, `eventType`, `preferredStartsAt`, `details`, `feePaise`, `studentPasses`. The fee is fixed once an admin approves the event, and student passes once anyone registers |
 | `GET` / `PUT` | `/api/events/:id/poster` | signed in / host, admin | The poster image; upload the raw JPEG, PNG or WebP (up to 1 MB) with its `Content-Type` |
-| `POST` | `/api/events/:id/slots` | host, admin | Add a slot `{ bookingId, startsAt, endsAt }` |
+| `POST` | `/api/events/:id/slots` | host, admin | Add a slot `{ bookingId, startsAt, endsAt }` to an approved event, in an approved booking made for it |
 | `PATCH` | `/api/events/:id/slots/:slotId` | host, admin | Move a slot to another booking (`{ bookingId }`) or change its time |
 | `DELETE` | `/api/events/:id/slots/:slotId` | host, admin | Remove a slot nobody has registered for |
 | `POST` | `/api/events/:id/slots/:slotId/register` | student, visitor | Register; for a paid event the fee comes out of the wallet in the same transaction. The response carries `feePaise` and the pass QR when there is one |
@@ -397,7 +407,7 @@ Rejected desk QRs and codes are written to the audit log, with whether they were
 
 ### Rooms and bookings
 
-A club asks for a room, an admin approves or rejects the request, and the database makes sure no two approved bookings overlap.
+A club asks for a room for one of its approved events, an admin approves or rejects the request, and the database makes sure no two approved bookings overlap.
 
 **1. Club requests a room:**
 
@@ -407,6 +417,7 @@ Authorization: Bearer <token>
 Content-Type: application/json
 
 {
+  "eventId": "…",
   "roomId": "…",
   "title": "Annual play rehearsal",
   "purpose": "Full dress rehearsal with lights and sound",
@@ -420,7 +431,8 @@ Content-Type: application/json
 - **Times** are ISO 8601 and must include a time zone (`+05:30` or `Z`). A time without one is refused rather than guessed. The slot must be in the future and last from 15 minutes to 12 hours.
 - **Headcount** can't exceed the room's capacity.
 - **Requirements** are free text, one need per item, up to 20. Repeats are dropped, ignoring case.
-- **Title** is optional and defaults to the first line of `purpose`.
+- **Event:** one of the club's own events that an admin has approved. A room can't be booked for a request still waiting, or one turned down.
+- **Title** is optional and defaults to the event's name.
 
 The response is `201` with the booking in `pending`. If an approved booking already covers part of the slot, the request is refused at once with `409 slot_taken` and the booking in the way. Several clubs *can* have pending requests for the same slot: an admin picks one.
 
@@ -437,6 +449,7 @@ The status only moves forward: `pending` → `approved`, `rejected` or `cancelle
 | `409 booking_not_pending` / `booking_not_cancellable` | It was already reviewed or cancelled |
 | `409 booking_started` | Too late to approve or cancel |
 | `409 room_inactive` | The room is closed for booking |
+| `409 event_not_approved` / `403 not_event_host` | The event isn't approved (yet), or isn't the club's own |
 | `422 over_capacity` / `booking_in_past` | Headcount above capacity, or a slot that has already begun |
 
 **How overlaps are prevented.** This constraint on the `bookings` table does it:
@@ -458,7 +471,8 @@ To watch the constraint work by hand, follow the [psql walkthrough](docs/psql-bo
 
 The design, with diagrams, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In short:
 
-- **Venues come from bookings.** A club or department books a room (admin approves), then creates the event with slots inside that booking. To move to a bigger room: book it, move the slots (`PATCH .../slots/:slotId { bookingId }`), then cancel the old booking.
+- **Every event needs an admin's approval,** free or paid. A club or department requests the event; an admin approves it, or rejects it with a note the club sees. The decision is final (a club turned down sends a new request), and the fee is fixed from approval.
+- **Venues come from bookings.** Once the event is approved, the club books a room for it (an admin approves that too), then adds slots inside the booking. Attendees only ever see approved events, since nothing else can have slots. To move to a bigger room: book it for the event, move the slots (`PATCH .../slots/:slotId { bookingId }`), then cancel the old booking.
 - **Registering is instant.** No approval; the seat limit is the room's capacity. The same person may register for several slots and for events at the same time, but not twice for one slot.
 - **Paid events take the fee from the wallet.** It moves to the `FEST_FEES` system wallet in the same transaction as the seat, so a full slot or a short balance leaves both untouched. The students' union settles `FEST_FEES` with clubs outside the app. There are no refunds, as registrations can't be cancelled. The ledger key is the slot, so one person can never pay twice for one slot, even with many tries at once.
 - **Passes:** visitors always get one; students get one on paid events, and on free events only if the organiser turned `studentPasses` on.
@@ -468,14 +482,21 @@ The design, with diagrams, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). I
 POST /api/events
 {
   "title": "Battle of Bands",
+  "eventType": "performance",
+  "preferredStartsAt": "2027-02-14T18:00:00+05:30",
   "details": "Six college bands, 20 minutes each. Entry from the OAT side gate.",
   "feePaise": 10000,
-  "studentPasses": false,
-  "slots": [
-    { "bookingId": "<approved booking>", "startsAt": "2027-02-14T18:00:00+05:30", "endsAt": "2027-02-14T20:00:00+05:30" }
-  ]
+  "studentPasses": false
 }
+
+POST /api/events/<id>/review          (admin)
+{ "decision": "reject", "note": "Clashes with the pro show. Try the next evening?" }
+
+POST /api/events/<id>/slots           (once approved, in a booking made for the event)
+{ "bookingId": "<approved booking>", "startsAt": "2027-02-14T18:00:00+05:30", "endsAt": "2027-02-14T20:00:00+05:30" }
 ```
+
+`eventType` is one of `competition`, `workshop`, `performance`, `talk`, `exhibition` or `other`. `preferredStartsAt` is optional: the room booking sets the real times.
 
 Errors you will see:
 
@@ -484,13 +505,16 @@ Errors you will see:
 | `409 slot_full` | No seats left in that slot |
 | `409 already_registered` | You are already registered for that slot |
 | `409 insufficient_funds` / `wallet_frozen` | The wallet can't cover the entry fee. Nothing was paid and no seat was taken |
-| `409 fee_not_paid` | The organiser changed the fee just as you registered; try again |
+| `409 fee_not_paid` | The registration didn't carry its fee payment; try again |
 | `409 registration_closed` | The slot has ended |
-| `409 booking_not_usable` | The slot isn't inside an approved booking of the host's |
+| `409 event_not_approved` | An admin hasn't approved the event (yet), so it can't have rooms or slots |
+| `409 event_review_final` | The request was already approved or rejected |
+| `409 event_fee_locked` | The fee can't change once an admin has approved the event |
+| `409 booking_not_usable` | The slot isn't inside an approved booking made for this event |
 | `409 slot_overlap` | Two slots in one booking overlap |
 | `409 room_too_small` | More people are registered than the new room holds |
 | `409 booking_has_slots` | Move the event slots out before cancelling this booking |
-| `409 event_settings_locked` | The fee and student passes can't change after registrations |
+| `409 event_settings_locked` | Student passes can't change after registrations |
 | `400 pass_invalid` | Forged, edited or unreadable QR |
 | `409 pass_revoked` / `pass_superseded` / `pass_expired` | Revoked; replaced by a reissue; the slot has ended |
 | `409 check_in_not_open` | Too early: check-in opens 3 hours before the slot |
@@ -565,9 +589,11 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 **Events, passes and check-ins**
 - A slot holds at most its room's capacity: `CHECK (registered_count <= capacity)`, with the counter moved only by a trigger on `registrations`. Twenty people taking the last seat at once leaves exactly one of them in.
 - One registration per person per slot (`UNIQUE`). Registrations are append-only.
+- Every event starts as a request: a trigger refuses a new event already approved, lets only an admin approve or reject it, once, keeps a rejection's note, and fixes the fee from approval.
+- A new booking must name an approved event of the club's, and keeps it. Only an approved event can have slots, each in a booking made for that event.
 - Every slot sits inside an approved booking held by the host, and slots in one booking can't overlap (an exclusion constraint), so a room is never double-filled. A booking holding slots can't be cancelled.
 - A room's capacity change reaches every upcoming slot in it, and is refused if a slot would hold more people than seats.
-- The pass rule (visitor, paid, student passes on) is applied by a trigger, and the fee and student-pass setting lock once anyone registers.
+- The pass rule (visitor, paid, student passes on) is applied by a trigger, and the student-pass setting locks once anyone registers.
 - A pass's version only goes up by one with a new nonce, and revoking is final. A pass checks in at most once per event per campus day (`UNIQUE`); the check-in log is append-only.
 
 **Accounts and sessions**
@@ -605,6 +631,7 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 | `0005_headline_venues.sql` | Adds `rooms.is_headline`, set for the auditorium and the library lawn stage |
 | `0006_coupon_orders.sql` | The `coupon_desk` role (DoSM), `coupon_offers`, and `coupon_orders` (ordered, then collected at the desk) with guard triggers |
 | `0007_event_fees.sql` | The `event_fee` ledger kind, the `FEST_FEES` system wallet, and each registration's fee and payment, checked by a trigger |
+| `0008_event_review.sql` | Event approval: each event's type, preferred time and review (status, note, reviewer), `bookings.event_id`, and triggers so only approved events get rooms and slots. Existing events count as approved |
 
 - **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.

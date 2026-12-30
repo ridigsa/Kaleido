@@ -9,6 +9,7 @@ const FEST_TIME_ZONE = 'Asia/Kolkata';
 
 const EVENT_COLUMNS = `
   e.id, e.title, e.details, e.fee_paise, e.student_passes, e.created_at, e.updated_at,
+  e.event_type, e.preferred_starts_at, e.review_status, e.review_note, e.reviewed_at,
   h.id AS host_id, h.full_name AS host_name, h.org_name AS host_org, h.org_type AS host_org_type,
   p.etag AS poster_etag`;
 
@@ -17,10 +18,11 @@ const EVENT_COLUMNS = `
  * and venues. `slotsBetween` keeps events with a slot in [from, to); either
  * end may be null for open. `show` is 'headliners' (a slot in a headline
  * venue), 'club' or 'department' (the host's kind), or null for all.
+ * `review` keeps events with that review status, or null for any.
  *
  * Seats left and "filling fast" count only slots that have not ended.
  */
-export async function listEvents(db, { search, hostId, slotsBetween, show, sort, limit, offset }) {
+export async function listEvents(db, { search, hostId, slotsBetween, show, review, sort, limit, offset }) {
   // sort comes from a zod enum ('asc' | 'desc'), never from raw input.
   const direction = sort === 'desc' ? 'DESC' : 'ASC';
   const { rows } = await db.query(
@@ -52,7 +54,8 @@ export async function listEvents(db, { search, hostId, slotsBetween, show, sort,
         AND ($8::text IS NULL
              OR ($8 = 'headliners' AND s.headliner)
              OR h.org_type::text = $8)
-      ORDER BY s.starts_at ${direction} NULLS LAST, e.title, e.id
+        AND ($9::event_review_status IS NULL OR e.review_status = $9)
+      ORDER BY coalesce(s.starts_at, e.preferred_starts_at) ${direction} NULLS LAST, e.title, e.id
       LIMIT $6 OFFSET $7`,
     [
       search ? `%${escapeLike(search)}%` : null,
@@ -63,6 +66,7 @@ export async function listEvents(db, { search, hostId, slotsBetween, show, sort,
       limit,
       offset,
       show ?? null,
+      review ?? null,
     ],
   );
   return rows;
@@ -104,18 +108,34 @@ export async function findEvent(db, eventId, { lock } = {}) {
   return rows[0] ?? null;
 }
 
-export async function insertEvent(db, { hostId, title, details, feePaise, studentPasses }) {
+/** A new event, always a request waiting for an admin (the database insists). */
+export async function insertEvent(
+  db,
+  { hostId, title, eventType, preferredStartsAt, details, feePaise, studentPasses },
+) {
   const { rows } = await db.query(
-    `INSERT INTO events (host_id, title, details, fee_paise, student_passes)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO events (host_id, title, event_type, preferred_starts_at, details, fee_paise, student_passes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING id`,
-    [hostId, title, details, feePaise, studentPasses],
+    [hostId, title, eventType, preferredStartsAt, details, feePaise, studentPasses],
   );
   return rows[0].id;
 }
 
+/** Records an admin's decision on a pending event. The database stamps the time. */
+export async function reviewEvent(db, eventId, { status, note, reviewedBy }) {
+  await db.query(`UPDATE events SET review_status = $2, review_note = $3, reviewed_by = $4 WHERE id = $1`, [
+    eventId,
+    status,
+    note ?? null,
+    reviewedBy,
+  ]);
+}
+
 const EVENT_FIELDS = Object.freeze({
   title: 'title',
+  eventType: 'event_type',
+  preferredStartsAt: 'preferred_starts_at',
   details: 'details',
   feePaise: 'fee_paise',
   studentPasses: 'student_passes',
@@ -145,10 +165,14 @@ export async function savePoster(db, { eventId, mimeType, bytes, uploadedBy }) {
   );
 }
 
+/** The poster, with the event's host and review status so the caller can decide who sees it. */
 export async function findPoster(db, eventId) {
-  const { rows } = await db.query('SELECT mime_type, bytes, etag, updated_at FROM event_posters WHERE event_id = $1', [
-    eventId,
-  ]);
+  const { rows } = await db.query(
+    `SELECT p.mime_type, p.bytes, p.etag, p.updated_at, e.host_id, e.review_status
+       FROM event_posters p JOIN events e ON e.id = p.event_id
+      WHERE p.event_id = $1`,
+    [eventId],
+  );
   return rows[0] ?? null;
 }
 

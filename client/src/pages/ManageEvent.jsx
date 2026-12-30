@@ -4,9 +4,12 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useParams } from 'react-router';
 import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import {
   NoBookingsYet,
+  REVIEW_LABELS,
   SettingsFields,
+  bookRoomLink,
   SlotFields,
   emptySlot,
   paiseToRupees,
@@ -14,20 +17,22 @@ import {
   settingsSchema,
   slotSchema,
   slotToForm,
+  eventTypeLabel,
   toSlotBody,
   useUsableBookings,
 } from '../components/EventFields.jsx';
+import { TextField } from '../components/Field.jsx';
 import Footfall from '../components/Footfall.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
 import Poster from '../components/Poster.jsx';
 import { Empty, ErrorState, QueryView } from '../components/States.jsx';
-import { formatTimeRange } from '../format.js';
+import { formatDay, formatRupees, formatTime, formatTimeRange } from '../format.js';
 import { biggerRoomLink } from './EventPage.jsx';
 
 const POSTER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const POSTER_MAX_BYTES = 1024 * 1024;
 
-const lockedSettingsSchema = settingsSchema.pick({ title: true, details: true });
+const lockedSettingsSchema = settingsSchema.pick({ title: true, eventType: true, details: true });
 
 /** Every change returns the whole event page; show it straight away. */
 function useEventChange(eventId, request) {
@@ -75,23 +80,120 @@ export default function ManageEvent() {
   );
 }
 
+// Rooms, slots and footfall come once an admin has approved the event.
 function ManageSections({ event }) {
+  const approved = event.review.status === 'approved';
   return (
     <>
       <div className="page-head">
         <h1>{event.title}</h1>
-        <Link to={`/events/${event.id}`}>See it as attendees do</Link>
+        {approved && <Link to={`/events/${event.id}`}>See it as attendees do</Link>}
       </div>
+      <ReviewSection event={event} />
       <SettingsSection event={event} />
       <PosterSection event={event} />
-      <SlotsSection event={event} />
-      <Footfall eventId={event.id} />
+      {approved && (
+        <>
+          <SlotsSection event={event} />
+          <Footfall eventId={event.id} />
+        </>
+      )}
     </>
+  );
+}
+
+/** Where the request stands; an admin decides here while it waits. */
+function ReviewSection({ event }) {
+  const { can } = useAuth();
+  const { status, note } = event.review;
+  const preferred = event.preferredStartsAt
+    ? `preferred ${formatDay(event.preferredStartsAt)}, ${formatTime(event.preferredStartsAt)}`
+    : null;
+
+  return (
+    <section className="card" aria-labelledby="review-heading">
+      <div className="section-head">
+        <h2 id="review-heading">Approval</h2>
+        <span className={`tag status-${status}`}>{REVIEW_LABELS[status]}</span>
+      </div>
+      <p className="muted small">
+        {[eventTypeLabel(event.eventType), event.feePaise === 0 ? 'free entry' : `${formatRupees(event.feePaise)} entry`, preferred]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+      {note && (
+        <p className="small">
+          Admin note: <em>{note}</em>
+        </p>
+      )}
+      {status === 'pending' &&
+        (can('event:review') ? (
+          <ReviewActions event={event} />
+        ) : (
+          <p className="small">An admin will look at this request. Once it is approved, you can book a room and add slots.</p>
+        ))}
+      {status === 'rejected' && (
+        <p className="small">
+          That decision is final. <Link to="/manage/new">Send a new request</Link> with the changes the admin asked for.
+        </p>
+      )}
+      {status === 'approved' && can('booking:request') && (
+        <p>
+          <Link className="button" to={bookRoomLink(event.id)}>
+            Book a room
+          </Link>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ReviewActions({ event }) {
+  const [note, setNote] = useState('');
+  const [noteError, setNoteError] = useState(null);
+  const decide = useEventChange(event.id, (body) => api(`/events/${event.id}/review`, { method: 'POST', body }));
+
+  function reject() {
+    if (note.trim().length < 3) {
+      setNoteError({ message: 'Give the club a reason' });
+      return;
+    }
+    setNoteError(null);
+    decide.mutate({ decision: 'reject', note: note.trim() });
+  }
+
+  return (
+    <div className="form-stack">
+      <TextField
+        label="Note to the club"
+        hint="Needed to turn it down."
+        as="textarea"
+        rows={2}
+        value={note}
+        error={noteError}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <div className="actions">
+        <button
+          className="primary"
+          type="button"
+          disabled={decide.isPending}
+          onClick={() => decide.mutate({ decision: 'approve', ...(note.trim() ? { note: note.trim() } : {}) })}
+        >
+          Approve event
+        </button>
+        <button type="button" className="danger" disabled={decide.isPending} onClick={reject}>
+          Turn it down
+        </button>
+      </div>
+      {decide.isError && <ErrorState error={decide.error} />}
+    </div>
   );
 }
 
 function SettingsSection({ event }) {
   const locked = Boolean(event.settingsLocked);
+  const feeLocked = locked || event.review.status === 'approved';
   const [saved, setSaved] = useState(false);
   const {
     register,
@@ -104,6 +206,7 @@ function SettingsSection({ event }) {
     resolver: zodResolver(locked ? lockedSettingsSchema : settingsSchema),
     defaultValues: {
       title: event.title,
+      eventType: event.eventType,
       details: event.details,
       fee: paiseToRupees(event.feePaise),
       studentPasses: event.studentPasses,
@@ -116,8 +219,9 @@ function SettingsSection({ event }) {
     // Only what changed, so a locked fee is never even sent.
     const changes = {};
     if (form.title !== event.title) changes.title = form.title;
+    if (form.eventType !== event.eventType) changes.eventType = form.eventType;
     if (form.details !== event.details) changes.details = form.details;
-    if (!locked && rupeesToPaise(form.fee) !== event.feePaise) changes.feePaise = rupeesToPaise(form.fee);
+    if (!feeLocked && rupeesToPaise(form.fee) !== event.feePaise) changes.feePaise = rupeesToPaise(form.fee);
     if (!locked && form.studentPasses !== event.studentPasses) changes.studentPasses = form.studentPasses;
     if (Object.keys(changes).length === 0) {
       setError('title', { message: 'Nothing has changed yet' });
@@ -135,7 +239,14 @@ function SettingsSection({ event }) {
     <section className="card" aria-labelledby="settings-heading">
       <h2 id="settings-heading">Details</h2>
       <form className="form-stack" onSubmit={handleSubmit(submit)} noValidate>
-        <SettingsFields register={register} errors={errors} watch={watch} locked={locked} current={event} />
+        <SettingsFields
+          register={register}
+          errors={errors}
+          watch={watch}
+          locked={locked}
+          feeLocked={feeLocked}
+          current={event}
+        />
         {save.isError && <ErrorState error={save.error} />}
         {saved && (
           <p className="success" role="status">
@@ -200,7 +311,7 @@ function PosterSection({ event }) {
 }
 
 function SlotsSection({ event }) {
-  const bookings = useUsableBookings(event.host.id);
+  const bookings = useUsableBookings(event);
   const [adding, setAdding] = useState(false);
   const add = useEventChange(event.id, (slot) => api(`/events/${event.id}/slots`, { method: 'POST', body: slot }));
 
@@ -227,7 +338,7 @@ function SlotsSection({ event }) {
           onCancel={() => setAdding(false)}
         />
       ) : bookings.isSuccess && bookings.usable.length === 0 ? (
-        <NoBookingsYet />
+        <NoBookingsYet eventId={event.id} />
       ) : (
         <button type="button" onClick={() => setAdding(true)} disabled={!bookings.isSuccess}>
           Add a slot

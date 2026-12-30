@@ -213,14 +213,14 @@ function OrganiserNumbers({ event, slot }) {
   );
 }
 
-// The request form, filled in with this slot's time and more seats than its room.
+// The request form for this event, filled in with this slot's time and more seats than its room.
 export function biggerRoomLink(event, slot) {
   const params = new URLSearchParams({
+    event: event.id,
     day: festDayKey(slot.startsAt),
     start: formatTime(slot.startsAt),
     end: formatTime(slot.endsAt),
     people: String(slot.capacity + 1),
-    title: event.title,
   });
   return `/bookings/new?${params}`;
 }

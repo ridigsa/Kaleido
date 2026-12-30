@@ -36,6 +36,8 @@ eventsRouter.get('/schedule', requirePermission('event:register'), controller.my
 eventsRouter.get('/days', requirePermission('event:read'), controller.listEventDays);
 eventsRouter.get('/:id', requirePermission('event:read'), controller.getEvent);
 eventsRouter.patch('/:id', requirePermission('event:manage'), controller.updateEvent);
+// { decision: 'approve' | 'reject', note }   a rejection needs the note
+eventsRouter.post('/:id/review', requirePermission('event:review'), controller.reviewEvent);
 eventsRouter.get('/:id/poster', requirePermission('event:read'), controller.getPoster);
 eventsRouter.put('/:id/poster', requirePermission('event:manage'), posterBody, controller.savePoster);
 eventsRouter.get('/:id/footfall', requirePermission('event:manage'), controller.footfall);

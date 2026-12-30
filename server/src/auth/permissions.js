@@ -23,6 +23,7 @@ export const PERMISSIONS = Object.freeze({
   'event:read':      ['student', 'visitor', 'club', 'vendor', 'admin', 'coupon_desk'],
   'event:register':  ['student', 'visitor'],
   'event:manage':    ['club', 'admin'],     // organisers manage their own events, admins any
+  'event:review':    ['admin'],             // approve or reject event requests
   'pass:manage':     ['club', 'admin'],     // revoke or reissue passes for those events
   'checkin:scan':    ['club', 'admin'],     // check people in at those events
   'dashboard:view':  ['admin'],

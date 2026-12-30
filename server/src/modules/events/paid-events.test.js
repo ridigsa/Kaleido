@@ -187,11 +187,11 @@ describe('the database rules', () => {
     assert.equal(await seatsTaken(slotId), 0);
   });
 
-  test('the fee is locked once anyone has paid it', async () => {
+  test('the fee an admin approved cannot change, so what people paid stays the fee', async () => {
     const { event, slotId } = await paidEvent();
     await registered(api, await funded('student', 'Early Payer', 50_000), event.id, slotId);
     const res = await api(`/events/${event.id}`, { token: club.token, method: 'PATCH', body: { feePaise: 1_000 } });
     assert.equal(res.status, 409);
-    assert.equal(res.body.error.code, 'event_settings_locked');
+    assert.equal(res.body.error.code, 'event_fee_locked');
   });
 });

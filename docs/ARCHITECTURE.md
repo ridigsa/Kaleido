@@ -57,7 +57,7 @@ The events module (`server/src/modules/events/`) follows the layering the rest o
 | Controller | `controller.js` | Validates params, query and body with zod; shapes the JSON response | SQL, business rules |
 | Service | `service.js` | Who may do what, transactions, audit rows, turning outcomes into errors | SQL |
 | Repository | `repository.js` | Parameterised SQL | Decisions |
-| Database | `0003_events.sql` | Seat limits, uniqueness, slots inside bookings, pass rules | |
+| Database | `0003_events.sql`, `0007`, `0008` | Seat limits, uniqueness, slots inside bookings, pass rules, fees, approval | |
 
 The older phases (wallet, QR payments, rooms, bookings) keep routes and services in `server/src/routes` and `server/src/services`, with SQL in the services. Moving them into modules is a separate refactor.
 
@@ -86,6 +86,7 @@ erDiagram
   rooms ||--o{ bookings : "booked as"
   users ||--o{ bookings : "requests"
   users ||--o{ events : "hosts"
+  events |o--o{ bookings : "booked for"
   events ||--o| event_posters : "poster"
   events ||--|{ event_slots : "runs in"
   bookings ||--o{ event_slots : "holds"
@@ -113,6 +114,7 @@ erDiagram
     uuid id PK
     uuid room_id FK
     uuid requested_by FK
+    uuid event_id FK "an approved event of the requester"
     tstzrange slot "no two approved overlap per room"
     booking_status status
   }
@@ -120,14 +122,17 @@ erDiagram
     uuid id PK
     uuid host_id FK
     text title
+    text event_type
     text details
-    bigint fee_paise "paid from the wallet"
+    bigint fee_paise "paid from the wallet, fixed once approved"
     bool student_passes
+    event_review_status review_status "pending, then approved or rejected"
+    text review_note "needed to reject"
   }
   event_slots {
     uuid id PK
-    uuid event_id FK
-    uuid booking_id FK "approved, the host's own"
+    uuid event_id FK "an approved event"
+    uuid booking_id FK "approved, made for this event"
     tstzrange span "inside the booking, no overlap per booking"
     int capacity "the room's"
     int registered_count "CHECK at most capacity"
@@ -172,13 +177,38 @@ The diagram shows the columns that carry rules. Every table is listed in the [RE
 
 ## How events work
 
+### Every event is approved first
+
+Every event, free or paid, starts as a request that an admin approves or rejects. Only an approved event can have a room booked for it, and only then can it have slots, so attendees never see an event that wasn't approved: it has nothing to list or register for.
+
+```mermaid
+sequenceDiagram
+  actor Club
+  actor Admin
+  participant API
+  participant DB as PostgreSQL
+  Club->>API: POST /events { title, eventType, feePaise, preferredStartsAt }
+  API->>DB: INSERT INTO events (review_status 'pending')
+  Admin->>API: GET /events?review=pending
+  Admin->>API: POST /events/:id/review { decision, note }
+  API->>DB: UPDATE events SET review_status = 'approved'
+  Note right of DB: events_review_guard: only from pending,<br/>only by an admin, a rejection keeps its note,<br/>and the fee is fixed from approval
+  Club->>API: POST /bookings { eventId, roomId, startsAt, endsAt }
+  Note right of DB: bookings_for_approved_event: the club's own,<br/>approved event, never changed after
+  Admin->>API: POST /bookings/:id/approve
+  Club->>API: POST /events/:id/slots { bookingId, startsAt, endsAt }
+  Note right of DB: event_slots_approved_event: an approved<br/>event, in a booking made for it
+```
+
+A rejection is final and carries a note the club sees; a club turned down sends a new request. The service checks each rule first to give a clear message (`event_not_approved`, `event_review_final`, `event_fee_locked`); the triggers in `0008_event_review.sql` hold them for any other code path. Events from before `0008` count as approved, and bookings from before it name no event.
+
 ### Venues come from room bookings
 
-An event runs in one or more **slots**. Every slot sits inside an **approved room booking held by the event's host**:
+An event runs in one or more **slots**. Every slot sits inside an **approved room booking made for the event by its host**:
 
-1. The club or department requests a room (`POST /api/bookings`).
+1. The club or department requests a room for its approved event (`POST /api/bookings`).
 2. An admin approves it. The `booking_no_overlap` exclusion constraint guarantees that no two approved bookings of a room overlap.
-3. The organiser creates the event with slots inside that booking.
+3. The organiser adds slots inside that booking.
 
 Because slots live inside approved bookings, and slots in one booking can't overlap (`event_slot_no_overlap`), **a room is never double-booked or double-filled**. The `event_slots_guard` trigger enforces this on every insert and move, whichever code path does the write.
 
@@ -191,12 +221,12 @@ sequenceDiagram
   participant API
   participant DB as PostgreSQL
   Note over Club,DB: Slot 2 is 57/60 full. Consider booking a bigger room.
-  Club->>API: POST /bookings (Auditorium, same time)
+  Club->>API: POST /bookings (this event, Auditorium, same time)
   Admin->>API: POST /bookings/:id/approve
   API->>DB: UPDATE bookings SET status = 'approved'
   Club->>API: PATCH /events/:id/slots/:slotId { bookingId }
   API->>DB: UPDATE event_slots SET booking_id = ...
-  Note right of DB: event_slots_guard checks the new booking<br/>(approved, the host's, covers the slot),<br/>sets capacity from its room, and refuses<br/>a room smaller than the registrations
+  Note right of DB: event_slots_guard checks the new booking<br/>(approved, for this event, covers the slot),<br/>sets capacity from its room, and refuses<br/>a room smaller than the registrations
   DB-->>API: capacity 800, everyone keeps their seat
   Club->>API: POST /bookings/:oldId/cancel
   Note right of DB: bookings_keep_event_slots allows it<br/>only now that the old booking is empty
@@ -349,7 +379,7 @@ Organiser pages (bookings, event management, gate), the wallet and the DoSM desk
 
 ### Server state and forms
 
-- **Queries:** keys are grouped by domain (`events`, `schedule`, `bookings`, `rooms`, `wallet`, `coupons`), so one mutation can refresh everything it affects. Registering invalidates `events` and `schedule`; approving a booking invalidates `bookings` and `rooms`; ordering a coupon invalidates `coupons` and `wallet`.
+- **Queries:** keys are grouped by domain (`events`, `schedule`, `bookings`, `rooms`, `wallet`, `coupons`), so one mutation can refresh everything it affects. Registering invalidates `events` and `schedule`; approving a booking invalidates `bookings` and `rooms`; approving an event invalidates the `events` lists, so the admin's queue and the club's list both catch up; ordering a coupon invalidates `coupons` and `wallet`.
 - **Live QRs:** a payment QR on My QR and a coupon QR on Coupons use one `LiveQr` component. It counts down, asks the server every 3 seconds whether the QR was used, and when it was, invalidates the keys it was given (`wallet`, plus `coupons` for a coupon) so the balance and the coupon list catch up.
 - **Writes that return the row:** editing an event returns the whole event, so `ManageEvent` writes it straight into the cache instead of fetching again.
 - **Retries:** only network failures and 5xx responses are retried, at most twice. A 4xx is an answer, and retrying it would repeat the same refusal.
@@ -399,6 +429,11 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | --- | --- |
 | Rules that protect money, seats and rooms are enforced in PostgreSQL (constraints, triggers, exclusion constraints) | They hold under any concurrency and any code path, including a bug or a hand-written SQL statement. The API checks first only to give clearer messages. |
 | Seat limit = a counter with `CHECK (registered_count <= capacity)`, updated by a trigger | Row locks queue concurrent registrations, so "count, then insert" can't race. It is the same pattern as the wallet balance that can't go below zero. |
+| Every event, free or paid, is approved by an admin before it gets rooms or slots | The fest office decides what runs on campus, as the user asked. Gating rooms and slots, instead of adding a visibility flag, means an event that wasn't approved has nothing to list or register for, so no query has to remember to hide it. |
+| A booking names the event it is for | The admin approving a room sees what it is for, a slot can only use rooms booked for its own event, and the club's bookings read by event. Older bookings name none and keep working. |
+| The fee is fixed when an admin approves the event | The admin approves the event with its price, so a change afterwards would skip that check. It also means nobody's fee changes while they register. |
+| A rejection is final; the club sends a new request | One decision per request keeps the audit trail plain, and a request can't come back changed without the admin seeing it as new. |
+| An admin who creates an event approves it in the same step | The creator and the approver are the same person; a second click would add nothing. |
 | Slots live inside approved bookings | This reuses the booking approval flow and its no-overlap guarantee, so events can't collide in a room, and venue changes go through the admin as the user asked. |
 | A booking with slots can't be cancelled | No event is ever left without a room. To change venue, move the slots first, then cancel. |
 | Capacity is copied onto the slot and kept in step by triggers | The CHECK needs the limit on the same row as the counter. Triggers keep the copy correct after moves and room changes. |
@@ -461,6 +496,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 
 ## Known limits
 
+- **An approval covers the event as it is when the admin clicks:** if the club edits the fee in that same moment, the admin approves the new amount without having seen it. The fee is fixed from then on, and the audit log has both the edit and the approval.
 - **One busy fees wallet:** every paid registration locks the `FEST_FEES` row for the rest of its transaction, so paid registrations across all events take turns. Each holds it for a few milliseconds; at fest scale that is fine, and splitting the wallet per event is the way out if it isn't.
 
 - **Overnight slots:** a slot running past midnight spans two campus days, so one pass could check in once on each.

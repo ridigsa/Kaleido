@@ -4,70 +4,76 @@ import { describe, expect, it } from 'vitest';
 import { fakeApi, renderApp, signedInAs, users } from '../test/fake-api.jsx';
 import { eventPage } from '../test/fixtures.js';
 
-const clubBooking = {
-  id: 'b1',
-  room: { id: 'r1', name: 'Auditorium', building: null, capacity: 800 },
-  startsAt: '2030-01-15T11:30:00.000Z',
-  endsAt: '2030-01-15T15:00:00.000Z',
-  status: 'approved',
-  requestedBy: { id: users.club.id, name: users.club.fullName, orgName: users.club.orgName },
-};
+const pending = eventPage({
+  id: 'e-new',
+  title: 'Hack the Fest',
+  canManage: true,
+  slots: [],
+  review: { status: 'pending', note: null, at: null },
+});
 
-describe('creating an event', () => {
-  it('fills a slot from the chosen booking and sends fee and times the API way', async () => {
-    const calls = fakeApi({
-      ...signedInAs(users.club),
-      'GET /api/bookings': () => ({ bookings: [clubBooking] }),
-      'POST /api/events': () => eventPage({ id: 'e-new', canManage: true }),
-      'GET /api/events/:id': () => eventPage({ id: 'e-new', canManage: true }),
-      'GET /api/events/:id/footfall': () => ({ event: {}, total: { checkedIn: 0, registeredWithoutPass: 0, footfall: 0 }, bySlot: [], byHour: [] }),
-    });
+const requestRoutes = () => ({
+  ...signedInAs(users.club),
+  'POST /api/events': () => pending,
+  'GET /api/events/:id': () => pending,
+});
+
+const posts = (calls) => calls.filter((call) => call.method === 'POST');
+
+describe('requesting an event', () => {
+  it('sends the type, fee and preferred time the API way, then shows the request waiting', async () => {
+    const calls = fakeApi(requestRoutes());
     const user = userEvent.setup();
     renderApp('/manage/new');
 
     await user.type(await screen.findByLabelText('Event name'), 'Hack the Fest');
+    await user.selectOptions(screen.getByLabelText('Type of event'), 'competition');
     await user.clear(screen.getByLabelText('Entry fee in rupees'));
     await user.type(screen.getByLabelText('Entry fee in rupees'), '200');
     expect(screen.getByText('This is a paid event, so every registration gets a pass anyway.')).toBeInTheDocument();
+    const when = screen.getByRole('group', { name: 'When you would like it' });
+    await user.type(within(when).getByLabelText('Preferred day'), '2030-01-15');
+    await user.type(within(when).getByLabelText('Preferred time'), '18:00');
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
 
-    const slot = screen.getByRole('group', { name: 'Slots' });
-    await user.selectOptions(within(slot).getByLabelText('Room booking'), 'b1');
-    // 11:30Z to 15:00Z is 17:00 to 20:30 in IST.
-    expect(within(slot).getByLabelText('Day')).toHaveValue('2030-01-15');
-    expect(within(slot).getByLabelText('From')).toHaveValue('17:00');
-    expect(within(slot).getByLabelText('To')).toHaveValue('20:30');
-    await user.clear(within(slot).getByLabelText('From'));
-    await user.type(within(slot).getByLabelText('From'), '18:00');
-    await user.click(screen.getByRole('button', { name: 'Create event' }));
-
-    expect(await screen.findByRole('heading', { name: 'Details' })).toBeInTheDocument();
-    await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
-    expect(calls.find((call) => call.method === 'POST').body).toEqual({
+    const approval = (await screen.findByRole('heading', { name: 'Approval' })).closest('section');
+    expect(approval).toHaveTextContent('Waiting for approval');
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    // 18:00 in IST is 12:30 UTC.
+    expect(posts(calls)[0].body).toEqual({
       title: 'Hack the Fest',
+      eventType: 'competition',
+      preferredStartsAt: '2030-01-15T12:30:00.000Z',
       details: '',
       feePaise: 20000,
       studentPasses: false,
-      slots: [{ bookingId: 'b1', startsAt: '2030-01-15T12:30:00.000Z', endsAt: '2030-01-15T15:00:00.000Z' }],
     });
   });
 
-  it('asks for a room booking first when there is none', async () => {
-    fakeApi({ ...signedInAs(users.club), 'GET /api/bookings': () => ({ bookings: [] }) });
-    renderApp('/manage/new');
-
-    expect(await screen.findByText(/Slots go inside an approved room booking/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Request a room' })).toHaveAttribute('href', '/bookings/new');
-  });
-
-  it('needs every slot to have a booking and a time', async () => {
-    const calls = fakeApi({ ...signedInAs(users.club), 'GET /api/bookings': () => ({ bookings: [clubBooking] }) });
+  it('leaves the preferred time out when none is given', async () => {
+    const calls = fakeApi(requestRoutes());
     const user = userEvent.setup();
     renderApp('/manage/new');
 
-    await user.type(await screen.findByLabelText('Event name'), 'Hack the Fest');
-    await user.click(screen.getByRole('button', { name: 'Create event' }));
+    await user.type(await screen.findByLabelText('Event name'), 'Open Mic Evening');
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
 
-    expect(await screen.findByText('Pick one of your approved room bookings')).toBeInTheDocument();
-    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0].body).toMatchObject({ eventType: 'other', preferredStartsAt: null, feePaise: 0 });
+  });
+
+  it('needs a name, and a day for a preferred time', async () => {
+    const calls = fakeApi(requestRoutes());
+    const user = userEvent.setup();
+    renderApp('/manage/new');
+
+    await user.type(await screen.findByLabelText('Preferred time'), '18:00');
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByText('Give the event a name')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Event name'), 'Hack the Fest');
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByText('Pick the day too, or clear the time')).toBeInTheDocument();
+    expect(posts(calls)).toHaveLength(0);
   });
 });

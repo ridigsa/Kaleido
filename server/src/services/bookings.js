@@ -1,6 +1,6 @@
 import { pool, withTransaction } from '../db.js';
 import { audit } from '../lib/audit.js';
-import { HttpError } from '../lib/errors.js';
+import { ForbiddenError, HttpError, NotFoundError } from '../lib/errors.js';
 import { roomNotFound } from './rooms.js';
 
 export const BOOKING_STATUSES = Object.freeze(['pending', 'approved', 'rejected', 'cancelled']);
@@ -9,6 +9,7 @@ const BOOKING_SELECT = `
   SELECT b.id, b.title, b.purpose, b.starts_at, b.ends_at, b.expected_headcount, b.requirements,
          b.notes, b.status, b.created_at, b.reviewed_by, b.reviewed_at, b.review_note,
          b.cancelled_by, b.cancelled_at, b.cancel_reason,
+         ev.id AS event_id, ev.title AS event_title,
          r.id AS room_id, r.name AS room_name, r.building AS room_building, r.capacity AS room_capacity,
          u.id AS requester_id, u.full_name AS requester_name, u.org_name AS requester_org,
          rv.full_name AS reviewer_name, cb.full_name AS canceller_name
@@ -16,13 +17,16 @@ const BOOKING_SELECT = `
     JOIN rooms r ON r.id = b.room_id
     JOIN users u ON u.id = b.requested_by
     LEFT JOIN users rv ON rv.id = b.reviewed_by
-    LEFT JOIN users cb ON cb.id = b.cancelled_by`;
+    LEFT JOIN users cb ON cb.id = b.cancelled_by
+    LEFT JOIN events ev ON ev.id = b.event_id`;
 
 function toBooking(row) {
   return {
     id: row.id,
     room: { id: row.room_id, name: row.room_name, building: row.room_building, capacity: row.room_capacity },
     title: row.title,
+    // The approved event the room is for; null only on bookings made before events needed approval.
+    event: row.event_id ? { id: row.event_id, title: row.event_title } : null,
     purpose: row.purpose,
     startsAt: row.starts_at,
     endsAt: row.ends_at,
@@ -47,15 +51,17 @@ async function loadBooking(db, id) {
 }
 
 /**
- * A club asks for a room. The request is checked against the room (exists,
- * open, big enough) and against approved bookings, so a club learns at once
- * that a slot is taken. Competing *pending* requests are fine: an admin
- * picks one. The real guarantee is at approval time, in the database.
+ * A club asks for a room for one of its approved events. The request is
+ * checked against the event, the room (exists, open, big enough) and
+ * approved bookings, so a club learns at once that a slot is taken.
+ * Competing *pending* requests are fine: an admin picks one. The real
+ * guarantees are at approval time, in the database.
  */
 export async function requestBooking({ club, booking, req }) {
-  const { roomId, startsAt, endsAt, expectedHeadcount } = booking;
+  const { eventId, roomId, startsAt, endsAt, expectedHeadcount } = booking;
 
   return withTransaction(async (client) => {
+    const event = await findEventFor(client, club, eventId);
     const { rows } = await client.query(
       `SELECT id, name, capacity, is_active, $2::timestamptz > now() AS in_future
          FROM rooms WHERE id = $1`,
@@ -82,19 +88,20 @@ export async function requestBooking({ club, booking, req }) {
 
     const { rows: inserted } = await client.query(
       `INSERT INTO bookings (room_id, requested_by, title, purpose, starts_at, ends_at,
-                             expected_headcount, requirements, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                             expected_headcount, requirements, notes, event_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING id`,
       [
         roomId,
         club.id,
-        booking.title,
+        booking.title ?? event.title,
         booking.purpose,
         startsAt,
         endsAt,
         expectedHeadcount,
         booking.requirements,
         booking.notes ?? null,
+        eventId,
       ],
     );
     const id = inserted[0].id;
@@ -104,15 +111,35 @@ export async function requestBooking({ club, booking, req }) {
       action: 'booking.request',
       entityType: 'booking',
       entityId: id,
-      details: { roomId, startsAt, endsAt, expectedHeadcount },
+      details: { eventId, roomId, startsAt, endsAt, expectedHeadcount },
       req,
     });
     return toBooking(await loadBooking(client, id));
   });
 }
 
+/** The club's own event, approved by an admin: the only kind a room is booked for. */
+async function findEventFor(client, club, eventId) {
+  const { rows } = await client.query('SELECT id, title, host_id, review_status FROM events WHERE id = $1', [eventId]);
+  const event = rows[0];
+  if (!event) throw new NotFoundError('Event not found', { code: 'event_not_found' });
+  if (event.host_id !== club.id) {
+    throw new ForbiddenError('Rooms are booked for your own events', { code: 'not_event_host' });
+  }
+  if (event.review_status !== 'approved') {
+    throw new HttpError(
+      409,
+      event.review_status === 'pending'
+        ? 'An admin has not approved this event yet. Book a room once it is approved'
+        : 'This event was not approved, so no room can be booked for it',
+      { code: 'event_not_approved' },
+    );
+  }
+  return event;
+}
+
 /** Clubs see their own requests; admins see everyone's. */
-export async function listBookings({ user, status, roomId, from, to, limit = 100 }) {
+export async function listBookings({ user, status, roomId, eventId, from, to, limit = 100 }) {
   const where = [];
   const params = [];
   const add = (sql, value) => {
@@ -123,6 +150,7 @@ export async function listBookings({ user, status, roomId, from, to, limit = 100
   if (user.role !== 'admin') add('b.requested_by = ?', user.id);
   if (status) add('b.status = ?', status);
   if (roomId) add('b.room_id = ?', roomId);
+  if (eventId) add('b.event_id = ?', eventId);
   if (from) add('b.ends_at > ?', from);
   if (to) add('b.starts_at < ?', to);
   params.push(limit);

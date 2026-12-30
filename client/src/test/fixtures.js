@@ -7,6 +7,7 @@ export function eventCard(overrides = {}) {
   return {
     id: 'e1',
     title: 'Street Play Night',
+    eventType: 'performance',
     host,
     feePaise: 0,
     startsAt: '2027-01-15T12:30:00.000Z',
@@ -35,10 +36,18 @@ export function slot(overrides = {}) {
   };
 }
 
+/** An approved event's review, as its host and admins see it. */
+export const approvedReview = { status: 'approved', note: null, at: '2027-01-02T05:00:00.000Z' };
+
 export function eventPage(overrides = {}) {
+  // The host and admins also see where the request stands.
+  const organiserView = overrides.canManage
+    ? { settingsLocked: false, preferredStartsAt: null, review: approvedReview }
+    : {};
   return {
     id: 'e1',
     title: 'Street Play Night',
+    eventType: 'performance',
     details: 'Three short plays on the lawn.',
     host,
     feePaise: 0,
@@ -46,6 +55,7 @@ export function eventPage(overrides = {}) {
     posterUrl: null,
     canManage: false,
     slots: [slot()],
+    ...organiserView,
     ...overrides,
   };
 }

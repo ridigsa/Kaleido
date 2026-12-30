@@ -40,6 +40,11 @@ function assertCanManage(user, event) {
 }
 
 const eventNotFound = () => new NotFoundError('Event not found', { code: 'event_not_found' });
+
+/** Approved events are public; a request still waiting, or one turned down, only its host and admins see. */
+function canSee(user, event) {
+  return event.review_status === 'approved' || canManage(user, event.host_id);
+}
 const slotNotFound = () => new NotFoundError('Slot not found', { code: 'slot_not_found' });
 const passNotFound = () => new NotFoundError('Pass not found', { code: 'pass_not_found' });
 
@@ -48,19 +53,27 @@ const passNotFound = () => new NotFoundError('Pass not found', { code: 'pass_not
 // ---------------------------------------------------------------------------
 
 /**
- * Attendees see events with a slot that hasn't ended (or any slot in the
- * chosen dates). Organisers asking for `mine` see all their own events,
- * including past ones and ones without slots yet.
+ * Attendees see approved events with a slot that hasn't ended (or any slot
+ * in the chosen dates). Organisers asking for `mine` see all their own
+ * events, including past ones, requests and ones without slots yet. An admin
+ * asking for a `review` status without `mine` sees every club's, which is
+ * the queue of requests to approve.
  */
 const SHOW = { headliners: 'headliners', clubs: 'club', departments: 'department' };
 
-export async function listEvents({ user, q, from, to, show, sort, page, pageSize, mine }) {
-  const useDates = !mine || Boolean(from || to);
+export async function listEvents({ user, q, from, to, show, sort, page, pageSize, mine, review }) {
+  const reviewQueue = Boolean(review) && !mine;
+  if (reviewQueue && user.role !== 'admin') {
+    throw new ForbiddenError("Only admins see other clubs' event requests", { code: 'forbidden' });
+  }
+  const allDates = mine || reviewQueue;
+  const useDates = !allDates || Boolean(from || to);
   const rows = await repo.listEvents(pool, {
     search: q || null,
     hostId: mine ? user.id : null,
-    slotsBetween: useDates ? { from: from ?? (mine ? null : new Date()), to: to ?? null } : null,
+    slotsBetween: useDates ? { from: from ?? (allDates ? null : new Date()), to: to ?? null } : null,
     show: show ? SHOW[show] : null,
+    review: review ?? (mine ? null : 'approved'),
     sort,
     limit: pageSize,
     offset: (page - 1) * pageSize,
@@ -76,14 +89,16 @@ export async function listEventDays() {
 /** The event page: details and slots, plus organiser-only numbers for the host and admins. */
 export async function getEvent({ user, eventId }, db = pool) {
   const event = await repo.findEvent(db, eventId);
-  if (!event) throw eventNotFound();
+  if (!event || !canSee(user, event)) throw eventNotFound();
   const slots = await repo.listSlots(db, eventId, user.id);
   return { event, slots, organiserView: canManage(user, event.host_id) };
 }
 
-export async function getPoster({ eventId }) {
+export async function getPoster({ user, eventId }) {
   const poster = await repo.findPoster(pool, eventId);
-  if (!poster) throw new NotFoundError('This event has no poster', { code: 'poster_not_found' });
+  if (!poster || !canSee(user, poster)) {
+    throw new NotFoundError('This event has no poster', { code: 'poster_not_found' });
+  }
   return poster;
 }
 
@@ -92,15 +107,15 @@ export async function getPoster({ eventId }) {
 // ---------------------------------------------------------------------------
 
 /**
- * Creates the event and its slots in one transaction: if any slot is refused
- * (no approved booking of the host's, overlap), nothing is created. Clubs
- * and departments host their own events; an admin names the host.
+ * A club or department asks to host an event. It waits for an admin, who
+ * approves it or turns it down with a note; only then can the club book a
+ * room for it and add slots. An admin creating an event names the host, and
+ * approves it in the same step.
  */
 export async function createEvent({ user, input, req }) {
   const hostId = hostFor(user, input.hostId);
   return withTransaction(async (client) => {
     const eventId = await repo.insertEvent(client, { ...input, hostId });
-    for (const slot of input.slots) await repo.insertSlot(client, eventId, slot);
     await audit(client, {
       actor: user,
       action: 'event.create',
@@ -110,14 +125,59 @@ export async function createEvent({ user, input, req }) {
         after: {
           hostId,
           title: input.title,
+          eventType: input.eventType,
+          preferredStartsAt: input.preferredStartsAt,
           feePaise: input.feePaise,
           studentPasses: input.studentPasses,
-          slots: input.slots,
         },
       },
       req,
     });
+    if (user.role === 'admin') {
+      await decide(client, { user, eventId, decision: 'approve', note: null, req });
+    }
     return getEvent({ user, eventId }, client);
+  });
+}
+
+/**
+ * An admin approves an event request, or rejects it with a note for the
+ * club. The decision is final; a club turned down sends a new request.
+ */
+export async function reviewEvent({ user, eventId, decision, note, req }) {
+  return withTransaction(async (client) => {
+    const event = await repo.findEvent(client, eventId, { lock: 'UPDATE' });
+    if (!event) throw eventNotFound();
+    if (event.review_status !== 'pending') {
+      throw new ConflictError(`This event was already ${event.review_status}, and that is final`, {
+        code: 'event_review_final',
+      });
+    }
+    await decide(client, { user, eventId, decision, note, req });
+    return getEvent({ user, eventId }, client);
+  });
+}
+
+/** For an event an admin hasn't approved (yet): no rooms, no slots. */
+export function notApproved(event) {
+  return new ConflictError(
+    event.review_status === 'pending'
+      ? 'An admin has not approved this event yet. Rooms and slots come after that'
+      : 'This event was not approved, so it cannot have rooms or slots',
+    { code: 'event_not_approved' },
+  );
+}
+
+async function decide(client, { user, eventId, decision, note, req }) {
+  const status = decision === 'approve' ? 'approved' : 'rejected';
+  await repo.reviewEvent(client, eventId, { status, note, reviewedBy: user.id });
+  await audit(client, {
+    actor: user,
+    action: decision === 'approve' ? 'event.approve' : 'event.reject',
+    entityType: 'event',
+    entityId: eventId,
+    details: { note: note ?? null },
+    req,
   });
 }
 
@@ -138,14 +198,17 @@ function hostFor(user, requestedHostId) {
 
 const EVENT_AUDIT_FIELDS = {
   title: 'title',
+  eventType: 'event_type',
+  preferredStartsAt: 'preferred_starts_at',
   details: 'details',
   feePaise: 'fee_paise',
   studentPasses: 'student_passes',
 };
 
 /**
- * Edits the title, details, fee or student-pass setting. The event row is
- * locked first, so a registration in flight finishes before the "anyone
+ * Edits the title, type, preferred time, details, fee or student-pass
+ * setting. The fee is fixed once an admin approves the event. The event row
+ * is locked first, so a registration in flight finishes before the "anyone
  * registered?" check runs; the database refuses the change either way.
  */
 export async function updateEvent({ user, eventId, changes, req }) {
@@ -154,6 +217,11 @@ export async function updateEvent({ user, eventId, changes, req }) {
     if (!before) throw eventNotFound();
     assertCanManage(user, before);
 
+    if ('feePaise' in changes && changes.feePaise !== before.fee_paise && before.review_status === 'approved') {
+      throw new ConflictError('An admin approved this event with its fee, so the fee can no longer change', {
+        code: 'event_fee_locked',
+      });
+    }
     const settingsChange =
       ('feePaise' in changes && changes.feePaise !== before.fee_paise) ||
       ('studentPasses' in changes && changes.studentPasses !== before.student_passes);
@@ -207,11 +275,13 @@ export async function savePoster({ user, eventId, declaredType, bytes, req }) {
   });
 }
 
+/** Adds a slot inside an approved room booking made for this event. */
 export async function addSlot({ user, eventId, slot, req }) {
   return withTransaction(async (client) => {
     const event = await repo.findEvent(client, eventId, { lock: 'SHARE' });
     if (!event) throw eventNotFound();
     assertCanManage(user, event);
+    if (event.review_status !== 'approved') throw notApproved(event);
     const slotId = await repo.insertSlot(client, eventId, slot);
     await audit(client, {
       actor: user,

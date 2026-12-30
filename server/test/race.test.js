@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { createRoom, createUser, pool, refuseProduction, startApi } from './support.js';
+import { approvedEvent, createRoom, createUser, pool, refuseProduction, startApi } from './support.js';
 
 refuseProduction('the race test');
 
@@ -45,6 +45,8 @@ before(async () => {
   }
   admin = await createUser('admin', 'Race Test Admin');
   room = await createRoom('Race Test Room');
+  // Each club books the room for an approved event of its own.
+  for (const club of clubs) club.eventId = await approvedEvent(api, { club, admin });
 });
 
 after(() => closeApi());
@@ -239,7 +241,7 @@ async function createQr(user, amountPaise) {
 async function requestRoom(club, startsAt, endsAt) {
   const res = await api('/bookings', {
     token: club.token,
-    body: { roomId: room, purpose: 'Race test event', startsAt, endsAt, expectedHeadcount: 100 },
+    body: { eventId: club.eventId, roomId: room, purpose: 'Race test event', startsAt, endsAt, expectedHeadcount: 100 },
   });
   assert.equal(res.status, 201, `booking request failed: ${JSON.stringify(res.body)}`);
   return res.body;

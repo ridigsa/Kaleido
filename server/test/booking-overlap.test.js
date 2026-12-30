@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
-import { createRoom, createUser, pool, refuseProduction, startApi } from './support.js';
+import { approvedEvent, createRoom, createUser, pool, refuseProduction, startApi } from './support.js';
 
 refuseProduction('the overlap test');
 
@@ -40,6 +40,9 @@ before(async () => {
   clubB = await createUser('club', 'Overlap Test Club B Lead', 'Overlap Club B');
   adminA = await createUser('admin', 'Overlap Test Admin A');
   adminB = await createUser('admin', 'Overlap Test Admin B');
+  // Each club books the room for an approved event of its own.
+  clubA.eventId = await approvedEvent(api, { club: clubA, admin: adminA });
+  clubB.eventId = await approvedEvent(api, { club: clubB, admin: adminB });
 });
 
 after(() => closeApi());
@@ -152,7 +155,14 @@ async function overlappingPair() {
 async function requestRoom(club, startsAt, endsAt) {
   const res = await api('/bookings', {
     token: club.token,
-    body: { roomId: room, purpose: 'Overlap test event', startsAt, endsAt, expectedHeadcount: 100 },
+    body: {
+      eventId: club.eventId,
+      roomId: room,
+      purpose: 'Overlap test event',
+      startsAt,
+      endsAt,
+      expectedHeadcount: 100,
+    },
   });
   assert.equal(res.status, 201, `booking request failed: ${JSON.stringify(res.body)}`);
   return res.body;

@@ -439,6 +439,9 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger
 .page-head h1 { font-size: clamp(1.6rem, 2.6vw, 2.2rem); letter-spacing: -0.02em; }
 .section-head { margin-bottom: 0.75rem; }
 .when-form { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); align-items: end; }
+.when-form > .field:first-child { grid-column: 1 / -1; }
+.when-form > button { justify-self: start; white-space: nowrap; }
+.preferred-fields { width: 100%; display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .form-stack { display: grid; gap: 1rem; }
 .room-choices { margin: 0; padding: 0; border: 0; display: grid; gap: 0.5rem; }
 .room-choices legend { font-weight: 500; font-size: 0.9rem; margin-bottom: 0.25rem; }
@@ -461,6 +464,7 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger
 .manage-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .manage-list li { display: grid; gap: 0.15rem; padding: 0.75rem 0; border-top: 1px solid var(--border); }
 .manage-list li:first-child { border-top: 0; padding-top: 0; }
+.manage-list .tag { justify-self: start; }
 .check-field { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.6rem; align-items: center; }
 .check-field input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--moss); }
 .check-field .hint { grid-column: 2; }

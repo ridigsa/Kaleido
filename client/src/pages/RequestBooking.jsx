@@ -8,7 +8,7 @@ import { api } from '../api.js';
 import { TextField } from '../components/Field.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
 import { Empty, ErrorState, QueryView } from '../components/States.jsx';
-import { festDateTime, formatTimeRange } from '../format.js';
+import { festDateTime, festDayKey, formatTime, formatTimeRange } from '../format.js';
 
 // The server's limits (server/src/routes/bookings.js), checked here first.
 const MIN_MINUTES = 15;
@@ -34,6 +34,9 @@ export const whenSchema = z
     }
   });
 
+// The room is for one of the club's approved events, picked with the time.
+const findSchema = z.intersection(z.object({ eventId: z.string().min(1, 'Pick the event the room is for') }), whenSchema);
+
 const detailsSchema = z.object({
   roomId: z.string().min(1, 'Pick a room'),
   title: z.string().trim().max(120, 'Keep the name under 120 characters'),
@@ -53,6 +56,14 @@ export default function RequestBooking() {
   useDocumentTitle('Request a room');
   const [params] = useSearchParams();
   const [when, setWhen] = useState(null);
+  // Approved events of the club's that haven't ended: the ones a room can be booked for.
+  const events = useQuery({
+    queryKey: ['events', 'list', 'bookable'],
+    queryFn: () =>
+      api(`/events?${new URLSearchParams({ mine: 'true', review: 'approved', pageSize: '50' })}`).then((data) =>
+        data.events.filter((event) => !event.endsAt || new Date(event.endsAt) > new Date()),
+      ),
+  });
 
   return (
     <>
@@ -61,32 +72,69 @@ export default function RequestBooking() {
       </Link>
       <h1>Request a room</h1>
       <p className="muted">
-        Pick a time to see which rooms are free. An admin reviews each request; once it is approved, you can put event
-        slots in it.
+        Rooms are booked for events an admin has approved. Pick the event and a time to see which rooms are free. An admin
+        reviews each room request too; once it is approved, you can put the event&apos;s slots in it.
       </p>
-      <WhenForm
-        defaults={{
-          day: params.get('day') ?? '',
-          start: params.get('start') ?? '',
-          end: params.get('end') ?? '',
-          people: params.get('people') ?? '',
+      <QueryView
+        query={events}
+        loadingLabel="Loading your approved events"
+        isEmpty={(list) => list.length === 0}
+        empty={
+          <Empty title="No approved event to book a room for">
+            <p>
+              <Link to="/manage/new">Request an event</Link> first. Once an admin approves it, come back to book its room.
+            </p>
+          </Empty>
+        }
+      >
+        {(list) => {
+          const linked = list.find((event) => event.id === params.get('event')) ?? (list.length === 1 ? list[0] : null);
+          const preferred = linked?.preferredStartsAt;
+          return (
+            <>
+              <WhenForm
+                events={list}
+                defaults={{
+                  eventId: linked?.id ?? '',
+                  day: params.get('day') ?? (preferred ? festDayKey(preferred) : ''),
+                  start: params.get('start') ?? (preferred ? formatTime(preferred) : ''),
+                  end: params.get('end') ?? '',
+                  people: params.get('people') ?? '',
+                }}
+                onFind={setWhen}
+              />
+              {when && (
+                <FreeRooms
+                  key={JSON.stringify(when)}
+                  when={when}
+                  event={list.find((event) => event.id === when.eventId)}
+                />
+              )}
+            </>
+          );
         }}
-        onFind={setWhen}
-      />
-      {when && <FreeRooms key={JSON.stringify(when)} when={when} defaultTitle={params.get('title') ?? ''} />}
+      </QueryView>
     </>
   );
 }
 
-function WhenForm({ defaults, onFind }) {
+function WhenForm({ events, defaults, onFind }) {
   const {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm({ resolver: zodResolver(whenSchema), defaultValues: defaults });
+  } = useForm({ resolver: zodResolver(findSchema), defaultValues: defaults });
 
   return (
     <form className="card when-form" aria-label="When and how many" onSubmit={handleSubmit(onFind)} noValidate>
+      <TextField label="Event" as="select" error={errors.eventId} {...register('eventId')}>
+        <option value="">Pick the event</option>
+        {events.map((event) => (
+          <option key={event.id} value={event.id}>
+            {event.title}
+          </option>
+        ))}
+      </TextField>
       <TextField label="Day" type="date" error={errors.day} {...register('day')} />
       <TextField label="From" type="time" error={errors.start} {...register('start')} />
       <TextField label="To" type="time" error={errors.end} {...register('end')} />
@@ -98,7 +146,7 @@ function WhenForm({ defaults, onFind }) {
   );
 }
 
-function FreeRooms({ when, defaultTitle }) {
+function FreeRooms({ when, event }) {
   const startsAt = festDateTime(when.day, when.start);
   const endsAt = festDateTime(when.day, when.end);
   const rooms = useQuery({
@@ -122,15 +170,13 @@ function FreeRooms({ when, defaultTitle }) {
           </Empty>
         }
       >
-        {(free) => (
-          <BookingDetails rooms={free} when={when} startsAt={startsAt} endsAt={endsAt} defaultTitle={defaultTitle} />
-        )}
+        {(free) => <BookingDetails rooms={free} when={when} event={event} startsAt={startsAt} endsAt={endsAt} />}
       </QueryView>
     </section>
   );
 }
 
-function BookingDetails({ rooms, when, startsAt, endsAt, defaultTitle }) {
+function BookingDetails({ rooms, when, event, startsAt, endsAt }) {
   const queryClient = useQueryClient();
   const {
     register,
@@ -138,13 +184,14 @@ function BookingDetails({ rooms, when, startsAt, endsAt, defaultTitle }) {
     formState: { errors },
   } = useForm({
     resolver: zodResolver(detailsSchema),
-    defaultValues: { roomId: '', title: defaultTitle, purpose: '', requirements: '', notes: '' },
+    defaultValues: { roomId: '', title: '', purpose: '', requirements: '', notes: '' },
   });
   const request = useMutation({
     mutationFn: (form) =>
       api('/bookings', {
         method: 'POST',
         body: {
+          eventId: event.id,
           roomId: form.roomId,
           ...(form.title ? { title: form.title } : {}),
           purpose: form.purpose,
@@ -204,7 +251,12 @@ function BookingDetails({ rooms, when, startsAt, endsAt, defaultTitle }) {
           </p>
         )}
       </fieldset>
-      <TextField label="Event name" hint="Leave empty to use the first line of the purpose." error={errors.title} {...register('title')} />
+      <TextField
+        label="Booking name"
+        hint={`Leave empty to use the event's name, ${event.title}.`}
+        error={errors.title}
+        {...register('title')}
+      />
       <TextField label="What is it for?" as="textarea" rows={3} error={errors.purpose} {...register('purpose')} />
       <TextField
         label="What you need"

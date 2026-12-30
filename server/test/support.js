@@ -104,3 +104,22 @@ export async function createRoom(label, capacity = 500) {
   );
   return rows[0].id;
 }
+
+/**
+ * An event the club asked to host and an admin approved, made through the
+ * API, so the club can book rooms for it. `fields` go into the request
+ * (feePaise, studentPasses, ...). Returns the event id.
+ */
+export async function approvedEvent(api, { club, admin, fields = {} }) {
+  const request = await api('/events', {
+    token: club.token,
+    body: { title: `Test Event ${randomUUID().slice(0, 8)}`, ...fields },
+  });
+  if (request.status !== 201) throw new Error(`event request failed: ${JSON.stringify(request.body)}`);
+  const review = await api(`/events/${request.body.id}/review`, {
+    token: admin.token,
+    body: { decision: 'approve' },
+  });
+  if (review.status !== 200) throw new Error(`event approval failed: ${JSON.stringify(review.body)}`);
+  return request.body.id;
+}

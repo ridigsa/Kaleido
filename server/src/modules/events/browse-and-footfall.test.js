@@ -65,7 +65,8 @@ describe('the event list', () => {
     const otherClub = await createOrganiser('Browse Photography Society');
     const { event } = await eventWithSlot(api, { club: otherClub, admin, startsIn: 200 });
 
-    const res = await listEvents({ q: 'photography society' });
+    // This run's society only: earlier runs leave theirs in the database.
+    const res = await listEvents({ q: otherClub.orgName.toLowerCase() });
 
     assert.ok(res.body.events.some((e) => e.id === event.id && e.host.orgType === 'club'));
   });
