@@ -121,6 +121,39 @@ describe('summary and history', () => {
     assert.equal((await api('/wallet', { token: chaiStall.token })).body.receivedPaise, 17_000);
   });
 
+  test('scanning a QR, a stall learns the first name, the amount and the time, nothing more', async () => {
+    const payer = await createUser('student', 'Riya Sharma');
+    const stall = await createUser('vendor', 'Privacy Owner', `Privacy Stall ${randomUUID().slice(0, 6)}`);
+    await topUp(payer, 5_000);
+    const qr = await api('/qr', { token: payer.token, body: { kind: 'wallet_payment', amountPaise: 2_500 } });
+
+    const checked = await api('/qr/verify', { token: stall.token, body: { payload: qr.body.payload } });
+    assert.equal(checked.status, 200, JSON.stringify(checked.body));
+    assert.deepEqual(Object.keys(checked.body.qr).sort(), [
+      'amountPaise',
+      'coupon',
+      'expiresAt',
+      'holder',
+      'id',
+      'kind',
+    ]);
+    assert.deepEqual(checked.body.qr.holder, { firstName: 'Riya' });
+    assert.equal(checked.body.qr.amountPaise, 2_500);
+
+    const paid = await api('/qr/redeem', { token: stall.token, body: { payload: qr.body.payload } });
+    assert.equal(paid.status, 201, JSON.stringify(paid.body));
+    assert.deepEqual(paid.body.redemption.holder, { firstName: 'Riya' });
+    assert.ok(Date.parse(paid.body.redemption.redeemedAt) <= Date.now());
+
+    // Nowhere in either answer: the surname, the email or the account id.
+    for (const body of [checked.body, paid.body]) {
+      const text = JSON.stringify(body);
+      assert.ok(!text.includes('Sharma'), text);
+      assert.ok(!text.includes(payer.email), text);
+      assert.ok(!text.includes(payer.id), text);
+    }
+  });
+
   test('filters pick top-ups or payments', async () => {
     const topups = await api('/wallet/transactions?filter=topups', { token: student.token });
     assert.deepEqual(

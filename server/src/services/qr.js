@@ -126,6 +126,8 @@ export async function getQrForHolder({ user, id }) {
 /**
  * Vendor scans a QR and sees what it pays, without using it up. The answer
  * can change before redeem is called; redeem checks everything again.
+ * A stall learns only the payer's first name, the amount and the time: never
+ * their full name, email, balance or account id.
  */
 export async function verifyQr({ vendor, payload }) {
   const { nonceHash } = readQr(payload);
@@ -138,7 +140,7 @@ export async function verifyQr({ vendor, payload }) {
       id: token.id,
       kind: token.kind,
       amountPaise: token.amount_paise,
-      holder: { name: token.holder_name },
+      holder: { firstName: token.holder_first_name },
       coupon: couponOf(token),
       expiresAt: token.expires_at,
     },
@@ -278,7 +280,7 @@ async function findToken(db, nonceHash) {
     `SELECT t.id, t.kind, t.holder_id, t.amount_paise, t.coupon_id, t.vendor_id,
             t.created_at, t.expires_at, t.used_at, t.used_by, t.redeem_txn_id,
             t.expires_at > now() AS live,
-            h.full_name AS holder_name, h.is_active AS holder_active,
+            split_part(btrim(h.full_name), ' ', 1) AS holder_first_name, h.is_active AS holder_active,
             hw.balance_paise AS holder_balance, hw.status AS holder_wallet_status,
             c.code AS coupon_code, c.label AS coupon_label, c.status AS coupon_status,
             (c.expires_at IS NULL OR c.expires_at > now()) AS coupon_live,
@@ -328,7 +330,7 @@ function redemptionOf(token) {
     qrId: token.id,
     kind: token.kind,
     amountPaise: token.amount_paise,
-    holder: { name: token.holder_name },
+    holder: { firstName: token.holder_first_name },
     coupon: couponOf(token),
     transactionId: token.redeem_txn_id,
     redeemedAt: token.used_at,

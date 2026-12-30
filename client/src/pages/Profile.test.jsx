@@ -25,6 +25,23 @@ describe('profile', () => {
     expect(within(card).queryByText('Faculty adviser')).not.toBeInTheDocument();
   });
 
+  it('tells people who pay what a stall and the desk see of them', async () => {
+    fakeApi(signedInAs(users.visitor));
+    renderApp('/profile');
+
+    const card = await screen.findByRole('region', { name: 'Who sees what' });
+    expect(within(card).getByText(/A stall you pay sees only your first name, the amount and the time/)).toBeInTheDocument();
+    expect(within(card).getByText(/The DoSM desk sees your first name/)).toBeInTheDocument();
+  });
+
+  it('has no privacy note for an account that never pays', async () => {
+    fakeApi(signedInAs(users.club));
+    renderApp('/profile');
+
+    expect(await screen.findByRole('heading', { name: 'Dramatics Club Lead' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Who sees what' })).not.toBeInTheDocument();
+  });
+
   it('the old account address still opens it', async () => {
     fakeApi(signedInAs(users.student));
     renderApp('/account');

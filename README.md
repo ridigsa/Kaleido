@@ -198,7 +198,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Coupons | `/coupons` | Students, visitors | Active coupons, used ones and what the active ones are worth. Orders waiting at the DoSM desk come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. If the camera won't work, the six-character code under the desk QR can be typed instead. Each active coupon shows its value, last day and code, and Show QR makes a one-time QR to spend it at a stall, which turns Used on its own. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Used and expired coupons are listed last. No refunds |
 | Coupon desk | `/desk` | DoSM | The desk QR, large, renewed every 20 seconds (each lasts 30) with a countdown, and under it a six-character code to type for a phone whose camera won't work; what was handed over in the last 12 hours with the buyer's first name, refreshed every 5 seconds; each offer with its waiting and collected counts, a button to close or reopen it, and a form for a new one (name, ₹10 to ₹2,000, order-by date and time on the campus clock). Closed and ended offers fold away under their own heading |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
-| Profile | `/profile` | Everyone | Name, email and club or department; change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
+| Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (a stall: first name, amount and time; the DoSM desk: first name; an event's organisers at the gate: full name); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
 
 Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
@@ -343,7 +343,7 @@ Response `201 Created`. Draw `payload` as the QR image on the client.
 }
 ```
 
-**2. Stall verifies it** (vendor): `POST /api/qr/verify` with `{ "payload": "KLD1…" }` returns the amount, the payer's name and the coupon (if any). Nothing is used up.
+**2. Stall verifies it** (vendor): `POST /api/qr/verify` with `{ "payload": "KLD1…" }` returns the amount, the payer's first name (`holder: { firstName }`) and the coupon (if any). Nothing is used up. A stall never sees a payer's full name, email, balance or account id: the redeem answer, its replay and the stall's history carry the first name only.
 
 **3. Stall redeems it** (vendor): `POST /api/qr/redeem` with the same body. It returns `201` with the ledger transaction id and the stall's new balance. If the same stall sends it again (for example after losing the response), it gets the original result with `200`, `"replayed": true` and `Idempotent-Replayed: true`, and no money moves.
 

@@ -250,6 +250,7 @@ main:focus { outline: none; }
 .stat-card-value { margin: 0; font-size: 1.55rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat-card-hint { margin: 0; font-size: 0.8rem; color: var(--text-2); }
 
+.privacy-list { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
 .perm-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .perm-list code { background: var(--soft-fill); border-radius: 8px; padding: 0.15rem 0.5rem; font-size: 0.85rem; }
 

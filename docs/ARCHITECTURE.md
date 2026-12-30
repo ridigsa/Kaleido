@@ -407,7 +407,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | `club` role covers clubs and departments, told apart by `users.org_type` | They have the same permissions. One role keeps the permission table small. |
 | Visitors have a wallet; clubs and departments don't | Visitors top up to buy coupons and pay for paid events. Clubs are funded by the students' union outside the app, so a club wallet would only ever show nothing. |
 | Wallet history pages by ledger entry id, not by page number | Entry ids only grow, so a page that starts "before entry 812" never repeats or skips a line while new payments arrive. |
-| History names the other side of a payment by organisation name, or a person's first name only | A stall needs to know who paid, not their full name. |
+| A stall sees a payer by first name only, in its history and when it checks or redeems a QR | A stall needs to tell two customers apart at the counter, not to know who they are. The first name is cut from the full name in SQL, so the full name never leaves the database for a stall. Profile tells students and guests exactly who sees what. |
 | First sign-in must change the password (`must_change_password`) | Visitors get their first password from another student body. It is checked on every request in `authenticate`, so an old token can't skip it. |
 | Posters stored in their own table, checked by magic bytes, at most 1 MB | Event rows stay small for lists. A renamed file can't be served as an image. No file storage service or upload library is needed. |
 | Numbered, checksummed migrations | Every database has the same history, and an edited migration is refused. |
