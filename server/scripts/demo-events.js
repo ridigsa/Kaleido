@@ -64,7 +64,10 @@ export async function seedDemoEvents(client) {
   const admin = await idOf(client, 'SELECT id FROM users WHERE email = $1', 'admin@kaleido.test');
   for (const event of demoEvents()) {
     const hostId = await idOf(client, 'SELECT id FROM users WHERE email = $1', event.host);
-    const existing = await client.query('SELECT 1 FROM events WHERE host_id = $1 AND title = $2', [hostId, event.title]);
+    const existing = await client.query('SELECT 1 FROM events WHERE host_id = $1 AND title = $2', [
+      hostId,
+      event.title,
+    ]);
     if (existing.rowCount > 0) {
       console.log(`  event    ${event.title} (already there)`);
       continue;
