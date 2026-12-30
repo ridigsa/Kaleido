@@ -43,7 +43,13 @@ function routes({ ttlSeconds = 30, onQr = () => {} } = {}) {
     'GET /api/coupons/desk/qr': () => {
       n += 1;
       onQr(n);
-      return { payload: `KLC1.desk.${n}.signature`, expiresAt: '2027-01-15T08:31:30.000Z', ttlSeconds };
+      return {
+        payload: `KLC1.desk.${n}.signature`,
+        expiresAt: '2027-01-15T08:31:30.000Z',
+        ttlSeconds,
+        code: `K7M2Q${n}`,
+        codeChangesAt: '2027-01-15T08:32:00.000Z',
+      };
     },
     'GET /api/coupons/desk/collections': () => ({ collections }),
     'GET /api/coupons/desk/offers': () => ({ offers }),
@@ -59,7 +65,9 @@ describe('coupon desk', () => {
 
     expect(await screen.findByRole('heading', { name: 'Coupon desk', level: 1 })).toBeInTheDocument();
     expect(await screen.findByRole('img', { name: 'DoSM desk QR for collecting coupons' })).toBeInTheDocument();
-    expect(screen.getByRole('timer')).toHaveTextContent(/New code in 0:(20|19)/);
+    expect(screen.getByRole('timer')).toHaveTextContent(/New QR in 0:(20|19)/);
+    // The typed code for a buyer whose camera won't work, split in two to read off the screen.
+    expect(screen.getByText('K7M 2Q1')).toBeInTheDocument();
 
     const handed = screen.getByRole('region', { name: 'Handed over lately' });
     expect(await within(handed).findByText('Meera')).toBeInTheDocument();

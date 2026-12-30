@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../api.js';
 import Dialog from '../components/Dialog.jsx';
+import { TextField } from '../components/Field.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
 import LiveQr, { withDeadline } from '../components/LiveQr.jsx';
 import { Card, PageHeader, StatCard } from '../components/Page.jsx';
@@ -16,6 +17,8 @@ const when = (iso) => `${formatDay(iso)}, ${formatTime(iso)}`;
 
 // The desk QR's format; anything else is some other QR in view of the camera.
 const DESK_QR = /^KLC1\./;
+// The typed code under the desk QR, for when the camera won't work.
+const DESK_CODE_LENGTH = 6;
 
 // The QR reader is large, so it loads when Collect is first pressed, not with the page.
 const CameraScanner = lazy(() => import('../components/CameraScanner.jsx'));
@@ -100,9 +103,12 @@ function CollectDialog({ order, onClose }) {
   const closeRef = useRef(null);
   const queryClient = useQueryClient();
   const [notDesk, setNotDesk] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [typedError, setTypedError] = useState(null);
 
+  // The body is { payload } from the camera or { code } typed off the desk screen.
   const collect = useMutation({
-    mutationFn: (payload) => api(`/coupons/orders/${order.id}/collect`, { method: 'POST', body: { payload } }),
+    mutationFn: (body) => api(`/coupons/orders/${order.id}/collect`, { method: 'POST', body }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['coupons'] }),
   });
 
@@ -112,7 +118,23 @@ function CollectDialog({ order, onClose }) {
       return;
     }
     setNotDesk(false);
-    collect.mutate(token);
+    collect.mutate({ payload: token });
+  }
+
+  // For a camera that won't start or won't focus. The server reads the code
+  // loosely (any case, O for 0), so only its length is checked here.
+  function onTyped(event) {
+    event.preventDefault();
+    const code = typed.replace(/[\s-]/g, '');
+    if (code.length !== DESK_CODE_LENGTH) {
+      setTypedError({
+        message: `The desk code is ${DESK_CODE_LENGTH} letters and numbers, under the QR on the screen`,
+      });
+      return;
+    }
+    setTypedError(null);
+    setNotDesk(false);
+    collect.mutate({ code });
   }
 
   // The camera stops reading while a scan is sent, answered or refused.
@@ -129,13 +151,13 @@ function CollectDialog({ order, onClose }) {
         </p>
       ) : (
         <>
-          <p className="muted">Point your camera at the QR on the DoSM desk screen.</p>
+          <p className="muted">Point your camera at the QR on the DoSM desk screen, or type the code under it.</p>
           <Suspense fallback={<Loading label="Starting the camera" />}>
             <CameraScanner
               paused={paused}
               onToken={onToken}
               target="the QR on the DoSM desk screen"
-              otherwise="ask someone at the DoSM desk to help"
+              otherwise="type the code under the desk QR below"
               label="Camera view for scanning the DoSM desk QR"
             />
           </Suspense>
@@ -149,10 +171,26 @@ function CollectDialog({ order, onClose }) {
             <>
               <ErrorState error={collect.error} />
               <button type="button" onClick={() => collect.reset()}>
-                Scan again
+                Try again
               </button>
             </>
           )}
+          <form className="code-form" aria-label="Collect with the desk code" onSubmit={onTyped} noValidate>
+            <TextField
+              label="Camera not working? Type the code under the desk QR"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              placeholder="K7M 2QX"
+              maxLength={12}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              error={typedError}
+            />
+            <button className="primary" type="submit" disabled={collect.isPending}>
+              Collect
+            </button>
+          </form>
         </>
       )}
       <button ref={closeRef} type="button" className={collect.isSuccess ? 'primary' : undefined} onClick={onClose}>

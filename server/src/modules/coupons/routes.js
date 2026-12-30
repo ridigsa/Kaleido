@@ -3,8 +3,8 @@
 // GET   /api/coupons                     own waiting orders and coupons
 // GET   /api/coupons/offers              what can be ordered now
 // POST  /api/coupons/orders              order one (Idempotency-Key header), paid from the wallet
-// POST  /api/coupons/orders/:id/collect  { payload } of the desk QR the phone scanned
-// GET   /api/coupons/desk/qr             the desk's current QR (DoSM)
+// POST  /api/coupons/orders/:id/collect  { payload } of the desk QR the phone scanned, or { code } typed from the screen
+// GET   /api/coupons/desk/qr             the desk's current QR and typed code (DoSM)
 // GET   /api/coupons/desk/collections    what this desk handed over lately
 // GET   /api/coupons/desk/offers         every offer, with order counts
 // POST  /api/coupons/desk/offers         a new offer
@@ -16,7 +16,8 @@ import { HttpError } from '../../lib/errors.js';
 import { authenticate, requirePermission } from '../../middleware/auth.js';
 import * as controller from './controller.js';
 
-// A person collects a handful of coupons; many tries a minute means guessing.
+// A person collects a handful of coupons; many tries a minute means guessing
+// (a typed desk code most of all).
 const collectLimit = rateLimit({
   windowMs: 60_000,
   limit: 30,
@@ -25,7 +26,7 @@ const collectLimit = rateLimit({
   keyGenerator: (req) => `coupon-collect|${req.user.id}`,
   handler: (req, res, next) =>
     next(
-      new HttpError(429, 'Too many scans from this account. Wait a minute and try again.', {
+      new HttpError(429, 'Too many tries from this account. Wait a minute and try again.', {
         code: 'too_many_requests',
       }),
     ),

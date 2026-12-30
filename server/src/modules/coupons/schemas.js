@@ -7,8 +7,17 @@ export const idParam = z.object({ id: z.uuid() });
 
 export const orderBody = z.object({ offerId: z.uuid() }).strict();
 
-// A real desk QR is about 100 characters; the cap only stops junk early.
-export const collectBody = z.object({ payload: z.string().min(1).max(200) }).strict();
+// Either the desk QR the phone scanned or the code typed from the desk screen.
+// A real desk QR is about 100 characters; the caps only stop junk early.
+export const collectBody = z
+  .object({
+    payload: z.string().min(1).max(200).optional(),
+    code: z.string().trim().min(1, 'Type the code from the desk screen').max(20).optional(),
+  })
+  .strict()
+  .refine((body) => (body.payload === undefined) !== (body.code === undefined), {
+    message: 'Send the scanned desk QR as payload, or the code from the desk screen as code, not both',
+  });
 
 export const newOffer = z
   .object({

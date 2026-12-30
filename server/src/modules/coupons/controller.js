@@ -37,8 +37,8 @@ export async function orderCoupon(req, res) {
 
 export async function collectOrder(req, res) {
   const { id } = parseOr400(schemas.idParam, req.params);
-  const { payload } = parseOr400(schemas.collectBody, req.body);
-  const result = await service.collectOrder({ user: req.user, orderId: id, payload, req });
+  const { payload, code } = parseOr400(schemas.collectBody, req.body);
+  const result = await service.collectOrder({ user: req.user, orderId: id, payload, code, req });
   res.set('Idempotent-Replayed', String(result.replayed));
   res.status(result.replayed ? 200 : 201).json({ replayed: result.replayed, order: toOrder(result.order) });
 }

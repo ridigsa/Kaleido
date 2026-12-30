@@ -251,8 +251,60 @@ describe('coupons', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('That desk QR has expired');
     expect(within(dialog).getByRole('button', { name: 'Pretend to scan' })).toBeDisabled();
-    await user.click(within(dialog).getByRole('button', { name: 'Scan again' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
     expect(within(dialog).getByRole('button', { name: 'Pretend to scan' })).toBeEnabled();
+  });
+
+  it('collects with the code typed off the desk screen when the camera fails', async () => {
+    let tries = 0;
+    const calls = fakeApi(
+      routes(users.student, {
+        mine: { orders: [waitingOrder], coupons: [] },
+        extra: {
+          'POST /api/coupons/orders/:id/collect': () => {
+            tries += 1;
+            return tries === 1
+              ? apiError(
+                  400,
+                  'desk_code_wrong',
+                  "That code doesn't match the DoSM desk screen. Check it and type it again",
+                )
+              : reply(201, { replayed: false, order: { ...waitingOrder, status: 'collected', couponId: 'cp-1' } });
+          },
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/coupons');
+
+    await user.click(await screen.findByRole('button', { name: 'Collect Food court coupon, ₹100' }));
+    const dialog = screen.getByRole('dialog', { name: 'Collect Food court coupon' });
+    const form = within(dialog).getByRole('form', { name: 'Collect with the desk code' });
+    const box = within(form).getByLabelText('Camera not working? Type the code under the desk QR');
+
+    // Too short is caught here, without asking the server.
+    await user.type(box, 'k7m');
+    await user.click(within(form).getByRole('button', { name: 'Collect' }));
+    expect(within(form).getByText(/The desk code is 6 letters and numbers/)).toBeInTheDocument();
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(calls.some((c) => c.path.endsWith('/collect'))).toBe(false);
+
+    // A mistyped code: the server's answer shows, and the box can be fixed and sent again.
+    await user.type(box, ' 2qz');
+    await user.click(within(form).getByRole('button', { name: 'Collect' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent("That code doesn't match the DoSM desk screen");
+    expect(calls.find((c) => c.path.endsWith('/collect')).body).toEqual({ code: 'k7m2qz' });
+
+    await user.clear(box);
+    await user.type(box, 'K7M-2QX');
+    await user.click(within(form).getByRole('button', { name: 'Collect' }));
+    expect(
+      await within(dialog).findByText('Collected. Your ₹100 Food court coupon is ready to use.'),
+    ).toBeInTheDocument();
+    expect(calls.filter((c) => c.path.endsWith('/collect')).map((c) => c.body)).toEqual([
+      { code: 'k7m2qz' },
+      { code: 'K7M2QX' },
+    ]);
   });
 
   it('shows a coupon QR for the stall to scan', async () => {

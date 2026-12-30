@@ -445,6 +445,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | An order pays at once; the coupon is made at the desk | The money is safe in `COUPON_FLOAT` while the order waits, and the desk scan only has to prove the buyer was there. |
 | The desk QR is shared by the queue and changes every 30 seconds | One code on a screen serves a line of people. Its short life, not single use, stops a photo being collected from elsewhere, and its own signing key keeps it apart from payment QRs. |
 | The desk screen asks for a new QR every 20 seconds, and the buyer's phone ignores any QR not starting `KLC1.` | Ten seconds of overlap means the code on screen is never one about to expire. A pass or payment QR in view of the camera is never sent as a collection. |
+| A six-character typed code under the desk QR, changing every minute, with the last one still accepted | It covers a refused permission or a broken camera, as the typed pass code does at the gate. Typing takes longer than scanning, so it lives longer than the QR, and the one just replaced still counts. It is an HMAC of the desk and the minute, so nothing is stored, and the server tries each working desk's current and last code. |
 | Collecting is a dialog over the Coupons page, opened from the waiting order | The buyer is standing at the desk; one press opens the camera for that order, and the result stays until Done, like the gate's result card. |
 | Closed and ended offers fold away on the desk | They pile up over a fest; the open ones are what DoSM works with. |
 | Seven phone tabs keep their words and shrink them slightly | "Schedule" and "Coupons" are clearer than further abbreviations, and at 0.62 rem they fit the 47 px a tab gets on a 375 px phone. |
@@ -461,7 +462,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 - **Lint covers `server/` only:** the client has no ESLint or Prettier yet.
 - **Older phases' layout:** the earlier phases keep their SQL in services rather than repositories.
 - **Camera on real phones:** the QR reader is tested by decoding a drawn QR, not yet with a phone camera at a real gate or at the DoSM desk.
-- **No typed code at the DoSM desk:** collecting a coupon needs the buyer's camera. If it is refused or broken, the dialog says so and sends the buyer to the desk, but the desk has no way yet to hand over an order by code.
+- **Typed desk codes last longer than the QR:** a code read out over the phone works for up to two minutes, where a photo of the QR stops after 30 seconds. The buyer still had to pay for the order first, so the most it allows is collecting your own coupon without standing at the desk.
 - **Admins and new events:** admins can manage any event, but the New event page is only for clubs, so an admin can't create an event for a club from the web app.
 - **No lint setup:** ESLint and Prettier aren't configured yet.
 - **Shared test database:** the server tests run against the development database and leave test events and users behind. `npm run db:reset` cleans up.

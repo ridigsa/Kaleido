@@ -111,6 +111,12 @@ export async function lockOrderOfHolder(db, { orderId, holderId }) {
   return rows[0] ?? null;
 }
 
+/** Every desk account still allowed to hand coupons over: a typed code may be from any of them. */
+export async function listActiveDeskIds(db) {
+  const { rows } = await db.query(`SELECT id FROM users WHERE role = 'coupon_desk' AND is_active ORDER BY id`);
+  return rows.map((row) => row.id);
+}
+
 /** A desk account that is still allowed to hand coupons over. */
 export async function findActiveDesk(db, id) {
   const { rows } = await db.query(

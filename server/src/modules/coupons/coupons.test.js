@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { createUser, pool, refuseProduction, startApi } from '../../../test/support.js';
-import { makeDeskQr } from './desk-qr.js';
+import { DESK_CODE_WINDOW_SECONDS, deskForCode, makeDeskCode, makeDeskQr, normaliseDeskCode } from './desk-qr.js';
 
 refuseProduction('the coupon tests');
 
@@ -254,6 +254,101 @@ describe('collecting at the desk', () => {
     const res = await collect(student, ordered.id, payload);
     assert.equal(res.status, 400);
     assert.equal(res.body.error.code, 'desk_qr_invalid');
+  });
+});
+
+describe('typing the desk code when the camera fails', () => {
+  const typeCode = (user, orderId, code) =>
+    api(`/coupons/orders/${orderId}/collect`, { token: user.token, body: { code } });
+
+  test('the code under the desk QR collects the order, typed loosely', async () => {
+    const offer = await newOffer(5_000);
+    const student = await funded('student', 'Kiran Typist', 10_000);
+    const ordered = (await order(student, offer.id)).body.order;
+
+    const screen = await api('/coupons/desk/qr', { token: desk.token });
+    assert.match(screen.body.code, /^[0-9A-HJKMNP-TV-Z]{6}$/);
+    assert.ok(Date.parse(screen.body.codeChangesAt) > Date.now());
+    assert.ok(Date.parse(screen.body.codeChangesAt) <= Date.now() + DESK_CODE_WINDOW_SECONDS * 1000);
+
+    // Lower case, a space in the middle, O for 0 and l for 1 all read the same.
+    const sloppy = `${screen.body.code.slice(0, 3)} ${screen.body.code.slice(3)}`
+      .toLowerCase()
+      .replace(/0/g, 'o')
+      .replace(/1/g, 'l');
+    const res = await typeCode(student, ordered.id, sloppy);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.order.status, 'collected');
+
+    const seen = await api('/coupons/desk/collections', { token: desk.token });
+    assert.ok(seen.body.collections.some((c) => c.orderId === ordered.id));
+    assert.equal((await typeCode(student, ordered.id, screen.body.code)).status, 200);
+  });
+
+  test('the code just replaced still works; older, wrong or switched-off codes do not', async () => {
+    const offer = await newOffer(5_000);
+    const student = await funded('student', 'Code Checker', 20_000);
+    const first = (await order(student, offer.id)).body.order;
+    const second = (await order(student, offer.id)).body.order;
+
+    // Read off the screen a moment before it changed.
+    const justReplaced = makeDeskCode(desk.id, Date.now() - DESK_CODE_WINDOW_SECONDS * 1000).code;
+    assert.equal((await typeCode(student, first.id, justReplaced)).status, 201);
+
+    const twoAgo = makeDeskCode(desk.id, Date.now() - 2 * DESK_CODE_WINDOW_SECONDS * 1000).code;
+    const old = await typeCode(student, second.id, twoAgo);
+    assert.equal(old.status, 400);
+    assert.equal(old.body.error.code, 'desk_code_wrong');
+
+    // Right shape, but no desk shows it: a student's "code".
+    assert.equal(
+      (await typeCode(student, second.id, makeDeskCode(student.id).code)).body.error.code,
+      'desk_code_wrong',
+    );
+    assert.equal((await typeCode(student, second.id, 'hello!')).body.error.code, 'desk_code_wrong');
+
+    const oldDesk = await createUser('coupon_desk', 'Gone Desk', 'Gone DoSM Desk');
+    const itsCode = (await api('/coupons/desk/qr', { token: oldDesk.token })).body.code;
+    await pool.query('UPDATE users SET is_active = false WHERE id = $1', [oldDesk.id]);
+    assert.equal((await typeCode(student, second.id, itsCode)).body.error.code, 'desk_code_wrong');
+
+    const still = await api('/coupons', { token: student.token });
+    assert.deepEqual(
+      still.body.orders.map((o) => o.id),
+      [second.id],
+    );
+
+    const { rows } = await pool.query(
+      `SELECT details->>'reason' AS reason, details->>'by' AS by FROM audit_log
+        WHERE action = 'coupon.collect_rejected' AND entity_id = $1 ORDER BY id`,
+      [second.id],
+    );
+    assert.deepEqual(rows, Array(4).fill({ reason: 'desk_code_wrong', by: 'code' }));
+  });
+
+  test('a collect sends the scanned QR or the typed code, never both or neither', async () => {
+    const offer = await newOffer(5_000);
+    const student = await funded('student', 'Body Checker', 10_000);
+    const ordered = (await order(student, offer.id)).body.order;
+    const { payload, code } = (await api('/coupons/desk/qr', { token: desk.token })).body;
+
+    for (const body of [{ payload, code }, {}, { code: '   ' }]) {
+      const res = await api(`/coupons/orders/${ordered.id}/collect`, { token: student.token, body });
+      assert.equal(res.status, 400, JSON.stringify(body));
+      assert.equal(res.body.error.code, 'validation_failed');
+    }
+  });
+
+  test('a code maps to the desk that shows it, and only for two windows', () => {
+    const now = Date.parse('2026-12-31T10:00:30Z');
+    const a = randomUUID();
+    const b = randomUUID();
+    const { code } = makeDeskCode(b, now);
+    assert.equal(deskForCode(code, [a, b], now), b);
+    assert.equal(deskForCode(code, [a, b], now + DESK_CODE_WINDOW_SECONDS * 1000), b);
+    assert.equal(deskForCode(code, [a, b], now + 2 * DESK_CODE_WINDOW_SECONDS * 1000), null);
+    assert.equal(deskForCode(code, [a], now), null);
+    assert.equal(normaliseDeskCode(' ab-c0 i l '), 'ABC011');
   });
 });
 

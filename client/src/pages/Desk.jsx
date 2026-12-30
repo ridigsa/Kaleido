@@ -86,9 +86,18 @@ function DeskQrCard() {
         <div className="desk-qr">
           <PassQr token={qr.data.payload} className="qr qr-desk" alt="DoSM desk QR for collecting coupons" />
           <p className="muted small" role="timer" aria-live="off">
-            New code in {clock(Math.min(nextIn, secondsLeft))}
+            New QR in {clock(Math.min(nextIn, secondsLeft))}
           </p>
-          <p className="muted small">The code changes every 30 seconds, so a photo of it soon stops working.</p>
+          {/* For a buyer whose camera won't work: read off the screen and typed in. */}
+          <p className="desk-code">
+            <span className="muted small">Camera not working? Type</span>
+            <strong className="desk-code-value">
+              {qr.data.code.slice(0, 3)} {qr.data.code.slice(3)}
+            </strong>
+          </p>
+          <p className="muted small">
+            The QR changes every 30 seconds and the typed code every minute, so a photo of either soon stops working.
+          </p>
         </div>
       )}
     </Card>

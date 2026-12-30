@@ -9,7 +9,7 @@ import { pool, withTransaction } from '../../db.js';
 import { audit } from '../../lib/audit.js';
 import { HttpError, NotFoundError } from '../../lib/errors.js';
 import { insertLegs, systemWalletId } from '../../lib/ledger.js';
-import { makeDeskQr, notADeskQr, readDeskQr } from './desk-qr.js';
+import { deskForCode, makeDeskCode, makeDeskQr, notADeskQr, readDeskQr, wrongDeskCode } from './desk-qr.js';
 import * as repo from './repository.js';
 
 const offerNotFound = () => new NotFoundError('Coupon offer not found', { code: 'offer_not_found' });
@@ -111,17 +111,26 @@ function newCouponCode() {
   return `CPN-${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
+/** The desk a scanned QR or a typed code proves the buyer is standing at. */
+async function deskFrom({ payload, code }) {
+  if (payload !== undefined) return readDeskQr(payload).deskId;
+  const deskId = deskForCode(code, await repo.listActiveDeskIds(pool));
+  if (!deskId) throw wrongDeskCode();
+  return deskId;
+}
+
 /**
- * Hands an ordered coupon over: the buyer's phone has scanned the desk's QR.
- * The order row is locked first, so two scans at once make one coupon, and
- * the later one (or a retry) gets the same answer back.
+ * Hands an ordered coupon over: the buyer's phone has scanned the desk's QR,
+ * or the buyer typed the code under it. The order row is locked first, so two
+ * scans at once make one coupon, and the later one (or a retry) gets the same
+ * answer back.
  */
-export async function collectOrder({ user, orderId, payload, req }) {
+export async function collectOrder({ user, orderId, payload, code, req }) {
   try {
-    const { deskId } = readDeskQr(payload);
+    const deskId = await deskFrom({ payload, code });
     return await withTransaction(async (client) => {
       const desk = await repo.findActiveDesk(client, deskId);
-      if (!desk) throw notADeskQr();
+      if (!desk) throw payload === undefined ? wrongDeskCode() : notADeskQr();
       const order = await repo.lockOrderOfHolder(client, { orderId, holderId: user.id });
       if (!order) throw new NotFoundError('Coupon order not found', { code: 'order_not_found' });
       if (order.status === 'collected') return { replayed: true, order };
@@ -139,15 +148,15 @@ export async function collectOrder({ user, orderId, payload, req }) {
       return { replayed: false, order: await repo.findOrder(client, orderId) };
     });
   } catch (err) {
-    // Forged or stale desk QRs are worth seeing in the audit log, so the row
-    // is written outside the transaction that was rolled back.
-    if (err instanceof HttpError && /^desk_qr_/.test(err.code)) {
+    // Forged or stale desk QRs and wrong codes are worth seeing in the audit
+    // log, so the row is written outside the transaction that was rolled back.
+    if (err instanceof HttpError && /^desk_(qr|code)_/.test(err.code)) {
       await audit(pool, {
         actor: user,
         action: 'coupon.collect_rejected',
         entityType: 'coupon_order',
         entityId: orderId,
-        details: { reason: err.code },
+        details: { reason: err.code, by: payload === undefined ? 'code' : 'qr' },
         req,
       }).catch(() => {});
     }
@@ -161,5 +170,5 @@ export async function myCoupons({ user }) {
   return { orders, coupons };
 }
 
-export const deskQr = ({ user }) => makeDeskQr(user.id);
+export const deskQr = ({ user }) => ({ ...makeDeskQr(user.id), ...makeDeskCode(user.id) });
 export const deskCollections = ({ user }) => repo.listDeskCollections(pool, user.id);

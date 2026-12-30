@@ -195,8 +195,8 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Request a room | `/bookings/new` | Clubs | Pick a time and headcount, see the free rooms, send a request |
 | My QR (visitors: My passes) | `/qr` | Students, visitors | Pay a stall: pick an amount (₹1 to ₹5,000), make a one-time QR and show it; it counts down its two minutes and turns to Used (with the stall's name) or Expired on its own, and the balance updates once a stall scans it. The next pass large, with its backup code, and every pass with its state; a pass opens full screen. Too little balance links to the wallet |
 | Wallet (visitors: Transactions) | `/wallet` | Students, visitors, vendors | Balance, money spent and number of top-ups (a stall sees money received instead). Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (merch, workshops, coupons) and the full history: filter by top-ups, payments or coupons, search by place, signed amounts, older lines on demand |
-| Coupons | `/coupons` | Students, visitors | Active coupons, used ones and what the active ones are worth. Orders waiting at the DoSM desk come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. Each active coupon shows its value, last day and code, and Show QR makes a one-time QR to spend it at a stall, which turns Used on its own. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Used and expired coupons are listed last. No refunds |
-| Coupon desk | `/desk` | DoSM | The desk QR, large, renewed every 20 seconds (each lasts 30) with a countdown; what was handed over in the last 12 hours with the buyer's first name, refreshed every 5 seconds; each offer with its waiting and collected counts, a button to close or reopen it, and a form for a new one (name, ₹10 to ₹2,000, order-by date and time on the campus clock). Closed and ended offers fold away under their own heading |
+| Coupons | `/coupons` | Students, visitors | Active coupons, used ones and what the active ones are worth. Orders waiting at the DoSM desk come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. If the camera won't work, the six-character code under the desk QR can be typed instead. Each active coupon shows its value, last day and code, and Show QR makes a one-time QR to spend it at a stall, which turns Used on its own. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Used and expired coupons are listed last. No refunds |
+| Coupon desk | `/desk` | DoSM | The desk QR, large, renewed every 20 seconds (each lasts 30) with a countdown, and under it a six-character code to type for a phone whose camera won't work; what was handed over in the last 12 hours with the buyer's first name, refreshed every 5 seconds; each offer with its waiting and collected counts, a button to close or reopen it, and a form for a new one (name, ₹10 to ₹2,000, order-by date and time on the campus clock). Closed and ended offers fold away under their own heading |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
 | Profile | `/profile` | Everyone | Name, email and club or department; change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
@@ -219,10 +219,10 @@ The camera needs a secure page: `localhost` in development, or HTTPS when deploy
 
 1. Sign in as the student (top up on **Wallet** if the balance is low), open **Coupons** and order the Snack coupon. It shows under "Waiting at the DoSM desk".
 2. On another screen, sign in as DoSM. **Coupon desk** shows the desk QR.
-3. On the student's phone, press **Collect** and point the camera at the desk QR. The coupon moves to Active coupons, and the desk lists the handover with the student's first name.
+3. On the student's phone, press **Collect** and point the camera at the desk QR, or type the code shown under it. The coupon moves to Active coupons, and the desk lists the handover with the student's first name.
 4. Press **Show QR** on the coupon. A stall spends it through the QR payment API (see [QR payments](#qr-payments)).
 
-Collecting needs the phone's camera, on a secure page as above. There is no typed code at the desk yet: if the camera is refused, the dialog says so and asks the buyer to get help at the desk.
+The camera needs a secure page, as above. If it is refused or broken, the dialog says so and points to the typed code, which works the same way.
 
 ## API (so far)
 
@@ -248,8 +248,8 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/coupons` | student, visitor | Own orders still waiting at the DoSM desk, and own coupons (active, redeemed with the stall's name, or expired) |
 | `GET` | `/api/coupons/offers` | student, visitor | The coupons on offer now |
 | `POST` | `/api/coupons/orders` | student, visitor | `{ offerId }` with an `Idempotency-Key` header. Pays from the wallet; `201` with the order and new balance, `200` with `replayed: true` on a retry (see Coupons below) |
-| `POST` | `/api/coupons/orders/:id/collect` | the order's buyer | `{ payload }`: the desk QR the phone scanned. Makes the coupon; a second scan gets `200` and the same order |
-| `GET` | `/api/coupons/desk/qr` | DoSM | The desk's current QR: `{ payload, expiresAt, ttlSeconds }`, valid 30 seconds |
+| `POST` | `/api/coupons/orders/:id/collect` | the order's buyer | `{ payload }`: the desk QR the phone scanned, or `{ code }`: the code typed from under it (one of the two). Makes the coupon; a second scan gets `200` and the same order |
+| `GET` | `/api/coupons/desk/qr` | DoSM | The desk's current QR and typed code: `{ payload, expiresAt, ttlSeconds, code, codeChangesAt }`. The QR is valid 30 seconds; the code changes every minute |
 | `GET` | `/api/coupons/desk/collections` | DoSM | What this desk handed over in the last 12 hours: coupon, value, time and the buyer's first name |
 | `GET` / `POST` | `/api/coupons/desk/offers` | DoSM | Every offer with waiting and collected counts / a new offer `{ label, valuePaise, validUntil }` (₹10 to ₹2,000) |
 | `PATCH` | `/api/coupons/desk/offers/:id` | DoSM | `{ isOpen }`: stop or restart orders. Paid orders are kept |
@@ -382,15 +382,18 @@ Only DoSM issues coupons. It sets out offers (for example a ₹100 food court co
 
 1. **Order** (`POST /api/coupons/orders`): the value moves from the buyer's wallet to `COUPON_FLOAT` at once, in one transaction with the order and its audit row. The order is `ordered`. The `Idempotency-Key` works as for a top-up: a retry returns the first order, and a key reused for another offer gets `422 idempotency_key_reused`. Too little balance is `409 insufficient_funds`; a closed or past offer is `409 offer_closed`.
 2. **Collect at the desk**: the DoSM screen shows a QR (`KLC1.<desk>.<expiry>.<signature>`) that changes every 30 seconds. The buyer's phone scans it and sends it with `POST /api/coupons/orders/:id/collect`. The server checks the signature (its own key, so a payment QR can't pass), the expiry and that the desk account is still active, then locks the order, makes the coupon and marks the order `collected`, all in one transaction. A photo of the desk QR sent to someone elsewhere has expired by the time it arrives.
+
+   **Camera not working:** under the QR the screen shows a six-character code (Crockford base 32, so no I, L, O or U) that changes every minute, signed with the desk QR's key. The buyer types it and the app sends `{ code }` instead of `{ payload }`. Case, spaces and dashes don't matter, and O reads as 0, I and L as 1. The code just replaced still works until the next change, so one read as it changes goes through. There are about a billion codes, and an account gets 30 tries a minute, so guessing is hopeless.
 3. **Spend**: the coupon is now like any other: `POST /api/qr` with `kind: "coupon"` at a stall.
 
 | Error | Meaning |
 | --- | --- |
 | `400 desk_qr_invalid` | Not a desk QR, edited, or the desk account was switched off |
 | `409 desk_qr_expired` | The QR on the desk screen has changed since; scan it again |
+| `400 desk_code_wrong` | The typed code matches no working desk's current or last code: a typo, an old code, or a desk switched off |
 | `404 order_not_found` | No such order of yours |
 
-Rejected desk QRs are written to the audit log. There are no refunds: an order that is never collected keeps its money in `COUPON_FLOAT`.
+Rejected desk QRs and codes are written to the audit log, with whether they were scanned or typed. There are no refunds: an order that is never collected keeps its money in `COUPON_FLOAT`.
 
 ### Rooms and bookings
 

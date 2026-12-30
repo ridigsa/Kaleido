@@ -573,6 +573,10 @@ th[scope='row'] { font-weight: 600; color: var(--text); text-transform: none; le
 .desk-qr { display: grid; justify-items: center; gap: 0.5rem; text-align: center; }
 .desk-qr p { margin: 0; }
 .qr.qr-desk { width: min(340px, 72vw); height: auto; aspect-ratio: 1; }
+/* The typed code is read from a step or two away, so it is large and spaced out. */
+.desk-code { display: grid; justify-items: center; gap: 0.1rem; }
+.desk-code-value { font-size: clamp(1.8rem, 7vw, 2.6rem); letter-spacing: 0.14em; font-variant-numeric: tabular-nums; color: var(--text); }
+.collect-dialog .code-form { margin-top: 0.5rem; }
 .offer-form { display: grid; gap: 0.8rem; margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }
 .offer-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 0.8rem; align-items: start; }
 .small-title { font-size: 1rem; margin: 0; }
