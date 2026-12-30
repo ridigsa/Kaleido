@@ -15,7 +15,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
 | 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
 | 7. Event pages | Event list and page, my schedule with pass QR, room bookings, organiser forms, footfall, gate screen | Done |
-| 8. Wallet and admin pages | Top-up and QR payment screens, vendor scanner, admin dashboard | Not started |
+| 8. Wallet and admin pages | Top-up and QR payment screens, vendor scanner, admin dashboard | In progress: wallet page done |
 
 ## Quick start
 
@@ -171,10 +171,10 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 
 | Account | Side panel |
 | --- | --- |
-| Student | Events, My schedule, Campus map, Profile |
-| Visitor | Events, My passes, Campus map, Profile |
+| Student | Events, My schedule, Wallet, Campus map, Profile |
+| Visitor | Events, My passes, Transactions, Campus map, Profile |
 | Club or department | My events, Room bookings, Gate check-in, Events, Profile |
-| Vendor | Events, Profile |
+| Vendor | Wallet, Events, Profile |
 | Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
 
 The top bar shows today's date on the campus clock, a dark-mode switch and the signed-in person, which links to Profile. Dark mode follows the system setting until it is switched; the choice is kept in the browser. The look comes from five greens (`#0F2A1D`, `#375534`, `#6B9071`, `#AEC3B0`, `#E3EED4`) on an ombre background, set as colour tokens at the top of `client/src/styles.css`.
@@ -190,6 +190,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Gate | `/gate` | Clubs, admins | Check people in by camera or typed code; look up a pass to cancel it or issue a new QR |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests; admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick a time and headcount, see the free rooms, send a request |
+| Wallet (visitors: Transactions) | `/wallet` | Students, visitors, vendors | Balance, money spent and number of top-ups (a stall sees money received instead). Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (merch, workshops, coupons) and the full history: filter by top-ups, payments or coupons, search by place, signed amounts, older lines on demand |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
 | Profile | `/profile` | Everyone | Name, email and club or department; change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |

@@ -435,6 +435,8 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | "Filling fast" at 80% of a slot taken; the organiser warning stays at 95% | Attendees need the nudge earlier than organisers need to book a bigger room. |
 | Events load 24 at a time with "Show more", not numbered pages | Headliners and the club groups read as one list; page numbers would cut a club's events in two. |
 | The open event is a drawer named in the URL (`?event=`) | Back closes it, a link to it can be shared, and the event's own page still works in a new tab. |
+| A top-up's Idempotency-Key is made when the amount is chosen and kept until it succeeds | Pressing Add money again after a timeout or a 503 sends the same key, so the server returns the first result instead of charging twice. A new amount or a finished top-up gets a new key. |
+| Money in and out differ by sign and weight, not red and green | Red stays for errors, and the sign reads the same for colour-blind people and screen readers. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
 ## Known limits

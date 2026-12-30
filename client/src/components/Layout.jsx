@@ -16,6 +16,10 @@ const PAGES = {
   schedule: { to: '/schedule', label: 'My schedule', icon: 'clock', permission: 'event:register' },
   passes: { to: '/schedule', label: 'My passes', icon: 'ticket', permission: 'event:register' },
   map: { to: '/map', label: 'Campus map', icon: 'map' },
+  wallet: { to: '/wallet', label: 'Wallet', icon: 'wallet', permission: 'wallet:use' },
+  // Guests see the same page under the name the draft gave it; "Transactions"
+  // is too wide for a phone's tab bar, so the tab there says Wallet.
+  transactions: { to: '/wallet', label: 'Transactions', short: 'Wallet', icon: 'receipt', permission: 'wallet:use' },
   myEvents: { to: '/manage', label: 'My events', icon: 'star', permission: 'event:manage' },
   manageEvents: { to: '/manage', label: 'Manage events', short: 'Manage', icon: 'star', permission: 'event:manage' },
   roomBookings: { to: '/bookings', label: 'Room bookings', short: 'Bookings', icon: 'door', permission: 'booking:read' },
@@ -27,10 +31,10 @@ const PAGES = {
 
 // The side panel for each kind of account, in the order it is shown.
 const PANELS = {
-  student: ['events', 'schedule', 'map', 'profile'],
-  visitor: ['events', 'passes', 'map', 'profile'],
+  student: ['events', 'schedule', 'wallet', 'map', 'profile'],
+  visitor: ['events', 'passes', 'transactions', 'map', 'profile'],
   club: ['myEvents', 'roomBookings', 'gate', 'events', 'profile'],
-  vendor: ['events', 'profile'],
+  vendor: ['wallet', 'events', 'profile'],
   admin: ['bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],
 };
 const DEFAULT_PANEL = ['events', 'profile'];

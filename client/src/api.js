@@ -32,8 +32,9 @@ export class ApiError extends Error {
   }
 }
 
-async function send(path, { method = 'GET', body, file, accept = 'application/json' } = {}) {
-  const headers = { Accept: accept };
+async function send(path, { method = 'GET', body, file, accept = 'application/json', headers: extra = {} } = {}) {
+  // Extra headers (such as Idempotency-Key) can't replace the token or Accept.
+  const headers = { ...extra, Accept: accept };
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -63,7 +64,10 @@ async function send(path, { method = 'GET', body, file, accept = 'application/js
   return res;
 }
 
-/** JSON in, JSON out. `file` sends a File or Blob as the raw body, with its own type. */
+/**
+ * JSON in, JSON out. `file` sends a File or Blob as the raw body, with its
+ * own type; `headers` adds request headers.
+ */
 export async function api(path, options) {
   const res = await send(path, options);
   return res.status === 204 ? null : res.json();

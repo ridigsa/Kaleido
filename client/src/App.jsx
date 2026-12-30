@@ -21,6 +21,7 @@ const MyEvents = lazy(() => import('./pages/MyEvents.jsx'));
 const NewEvent = lazy(() => import('./pages/NewEvent.jsx'));
 const RequestBooking = lazy(() => import('./pages/RequestBooking.jsx'));
 const Users = lazy(() => import('./pages/Users.jsx'));
+const Wallet = lazy(() => import('./pages/Wallet.jsx'));
 
 export default function App() {
   const { status, user } = useAuth();
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="manage/new" element={<Allowed permission="booking:request"><NewEvent /></Allowed>} />
         <Route path="manage/:id" element={<Allowed permission="event:manage"><ManageEvent /></Allowed>} />
         <Route path="map" element={<CampusMap />} />
+        <Route path="wallet" element={<Allowed permission="wallet:use"><Wallet /></Allowed>} />
         <Route path="gate" element={<Allowed permission="checkin:scan"><Gate /></Allowed>} />
         <Route path="bookings" element={<Allowed permission="booking:read"><Bookings /></Allowed>} />
         <Route path="bookings/new" element={<Allowed permission="booking:request"><RequestBooking /></Allowed>} />

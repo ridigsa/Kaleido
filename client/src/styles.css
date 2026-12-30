@@ -521,3 +521,26 @@ th[scope='row'] { font-weight: 600; color: var(--text); text-transform: none; le
 @media (max-width: 980px) {
   .map-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Wallet */
+.wallet-top { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr); gap: 20px; align-items: start; }
+.topup-form { display: grid; gap: 0.9rem; }
+.rupee-box { position: relative; display: flex; align-items: center; max-width: 14rem; }
+.rupee-box > span { position: absolute; left: 0.85rem; font-weight: 600; color: var(--text-2); pointer-events: none; }
+.rupee-box input { margin: 0; padding-left: 1.9rem; font-variant-numeric: tabular-nums; }
+.spend-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; }
+.spend-list li { display: grid; grid-template-columns: 1fr auto; gap: 0.3rem 0.75rem; }
+.spend-label { font-weight: 600; }
+.spend-value { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.spend-bar { grid-column: 1 / -1; height: 10px; border-radius: 999px; background: var(--soft-fill); overflow: hidden; }
+.spend-bar > span { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--series-1); }
+/* In and out differ by sign and weight, not by red and green. */
+.money { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.money-in { font-weight: 700; color: var(--text); }
+.money-out { color: var(--text); }
+.small-search { min-width: min(260px, 100%); }
+.transactions-card > .chip-row { margin-bottom: 1rem; }
+.transactions td { vertical-align: top; }
+@media (max-width: 980px) {
+  .wallet-top { grid-template-columns: minmax(0, 1fr); }
+}
