@@ -333,27 +333,62 @@ th { color: var(--text-2); font-weight: 600; font-size: 0.78rem; text-transform:
 .warning { padding: 0.55rem 0.85rem; border: 1px solid var(--border); border-left: 4px solid var(--strong); border-radius: 12px; background: var(--soft-fill); color: var(--text); }
 
 /* My schedule */
-.schedule-day { display: grid; gap: 0.75rem; }
-.schedule-day h2 { margin: 0; }
-.schedule-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
-.schedule-item { display: grid; grid-template-columns: 6.5rem 1fr auto; gap: 0.5rem 1rem; align-items: start; }
-.schedule-item p { margin: 0; }
-.schedule-item.is-past { opacity: 0.75; }
-.schedule-when { display: grid; gap: 0.35rem; justify-items: start; }
-.schedule-time { font-weight: 700; font-variant-numeric: tabular-nums; }
-.schedule-title { margin: 0; font-size: 1.05rem; }
-.pass { display: grid; justify-items: center; gap: 0.35rem; text-align: center; max-width: 220px; }
+.schedule-top { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 20px; align-items: start; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.chip-row .chip { padding: 0.3rem 0.85rem; font-size: 0.85rem; }
+.chip[aria-pressed='true'], .chip[aria-pressed='true']:hover:not(:disabled) { background: var(--strong); border-color: var(--strong); color: var(--on-strong); }
+/* Hours run down the left; each event is a block placed by its start and length. */
+.timeline { --hour: 40px; position: relative; display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: calc(var(--hours) * var(--hour)); margin-bottom: 1rem; }
+.timeline-hours { list-style: none; margin: 0; padding: 0; }
+.timeline-hours li { height: var(--hour); transform: translateY(-0.55em); font-size: 0.75rem; line-height: 1; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.timeline-blocks { position: relative; list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); background-image: repeating-linear-gradient(to bottom, transparent 0 calc(var(--hour) - 1px), var(--border) calc(var(--hour) - 1px) var(--hour)); }
+.timeline-block {
+  position: absolute;
+  top: calc(var(--from) * var(--hour) + 2px);
+  height: calc(var(--length) * var(--hour) - 4px);
+  left: calc(var(--lane) / var(--lanes) * 100% + 3px);
+  width: calc(100% / var(--lanes) - 6px);
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  padding: 5px 10px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--strong);
+  color: var(--on-strong);
+  line-height: 1.25;
+}
+.timeline-block a { color: var(--on-strong); font-weight: 600; text-decoration: none; }
+.timeline-block a:hover { text-decoration: underline; color: var(--on-strong); }
+.timeline-block a:focus-visible { outline-color: var(--on-strong); outline-offset: 1px; }
+.timeline-block.is-past { background: var(--muted-fill); color: var(--text); }
+.timeline-block.is-past a { color: var(--text); }
+.timeline-now { position: absolute; left: 2.9rem; right: 0; top: calc(var(--from) * var(--hour)); border-top: 2px solid var(--sage); pointer-events: none; }
+.timeline-now::before { content: ''; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--sage); }
+.up-next-title { margin: 0; font-size: 1.1rem; }
+.up-next-title a { color: var(--text); }
+.pass-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; }
+.nowrap { white-space: nowrap; }
+tr.is-past td { color: var(--text-2); }
 .pass-code code { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.08em; }
 /* White around the code (the quiet zone) helps cameras read it off a screen, in either theme. */
 .qr { width: 180px; height: 180px; background: #fff; border-radius: 10px; }
-.pass-note { align-self: center; max-width: 260px; }
+
+/* Dialogs */
+.dialog-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 1rem; background: rgb(15 42 29 / 0.6); }
+.dialog { width: min(420px, 100%); max-height: calc(100vh - 2rem); overflow-y: auto; display: grid; gap: 0.6rem; justify-items: center; text-align: center; }
+.dialog p { margin: 0; }
+.qr.qr-large { width: min(300px, 72vw); height: auto; aspect-ratio: 1; }
+
+@media (max-width: 980px) {
+  .schedule-top { grid-template-columns: minmax(0, 1fr); }
+  /* On a phone the next event comes first. */
+  .up-next { order: -1; }
+}
 
 @media (max-width: 640px) {
   .event-header.has-poster { grid-template-columns: 1fr; }
   .poster-large { max-width: 220px; }
-  .schedule-item { grid-template-columns: 1fr; }
-  .pass, .pass-note { justify-self: center; max-width: none; }
-  .qr { width: min(240px, 70vw); height: auto; aspect-ratio: 1; }
 }
 
 /* Room bookings */

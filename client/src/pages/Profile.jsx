@@ -13,7 +13,7 @@ export default function Profile() {
 
   return (
     <>
-      <PageHeader title="Profile" subtitle="Your account and how you sign in." />
+      <PageHeader title="Profile" subtitle="Your account and how you sign in. These details come from college records." />
 
       <Card title={user.fullName} subtitle={roleLabel(user)}>
         <dl className="detail-list">
@@ -21,10 +21,22 @@ export default function Profile() {
             <dt>Email</dt>
             <dd>{user.email}</dd>
           </div>
+          {user.role === 'student' && (
+            <div>
+              <dt>Student ID</dt>
+              <dd>{user.studentId ?? 'Not on record'}</dd>
+            </div>
+          )}
           {user.orgName && (
             <div>
-              <dt>{user.orgType === 'department' ? 'Department' : 'Club'}</dt>
+              <dt>{user.orgType === 'department' ? 'Department' : user.role === 'club' ? 'Club' : 'Stall'}</dt>
               <dd>{user.orgName}</dd>
+            </div>
+          )}
+          {user.role === 'club' && (
+            <div>
+              <dt>Faculty adviser</dt>
+              <dd>{user.facultyAdviser ?? 'Not on record'}</dd>
             </div>
           )}
         </dl>

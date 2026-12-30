@@ -54,6 +54,17 @@ async function lastRejection(passId) {
 }
 
 describe('a valid pass', () => {
+  test("shows as used in the holder's schedule once checked in", async () => {
+    const { holder, pass } = await freshPass();
+    const mine = async () =>
+      (await api('/events/schedule', { token: holder.token })).body.registrations.find((r) => r.pass?.id === pass.id);
+
+    assert.equal((await mine()).pass.lastCheckedInAt, null, 'not scanned yet');
+    const scan = await checkIn(pass.token);
+    assert.equal(scan.status, 201, JSON.stringify(scan.body));
+    assert.equal((await mine()).pass.lastCheckedInAt, scan.body.checkIn.at);
+  });
+
   test('checks in once, and a second scan says when and where it already did', async () => {
     const { pass } = await freshPass();
 

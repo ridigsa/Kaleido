@@ -7,6 +7,8 @@ export function publicUser(row) {
     role: row.role,
     orgName: row.org_name ?? null,
     orgType: row.org_type ?? null,
+    studentId: row.student_id ?? null,
+    facultyAdviser: row.faculty_adviser ?? null,
     mustChangePassword: row.must_change_password ?? false,
   };
 }

@@ -428,6 +428,9 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Red only for errors and danger; warnings use a strong edge on a soft green | The five greens are the whole palette, and red keeps one meaning. |
 | Side panel per kind of account, still filtered by permission | The order and names fit each role (a visitor's schedule is "My passes"), and a page can't show to a role the server would refuse. |
 | DM Sans bundled from npm, not loaded from a font service | The default Content Security Policy allows only fonts from the app itself, and no request leaves the campus network for it. |
+| Student ID and faculty adviser have no edit endpoint | They come from college records when the account is loaded. A CHECK keeps each on the right kind of account, and student IDs are unique whatever the letter case. |
+| The schedule's day runs 09:00 to 02:00, and a slot starting before 05:00 belongs to the night before | A midnight jam is part of that evening's programme, which is how people plan a fest night. The registrations table still shows each slot's real date. |
+| A pass's "Used" comes from its latest check-in, read with the schedule | One subquery on an indexed column; no new column to keep in step with `check_ins`. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
 ## Known limits

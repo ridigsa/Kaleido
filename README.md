@@ -183,7 +183,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | --- | --- | --- | --- |
 | Events | `/events` | Everyone | Upcoming events, with search, date range and sort kept in the URL |
 | Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot; organisers see registered/capacity and the 95% warning |
-| My schedule | `/schedule` | Students, visitors | Registered slots by fest day, each pass as a QR with its typed code |
+| My schedule (visitors: My passes) | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used, Ended or Cancelled. A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
 | My events / Manage events | `/manage` | Clubs, admins | A club's own events; admins see every upcoming event |
 | New event | `/manage/new` | Clubs | Event details and one or more slots, each placed in an approved room booking |
 | Manage event | `/manage/:id` | Clubs, admins | Edit details, upload a poster, add, move or remove slots, live footfall |
@@ -200,7 +200,7 @@ Every screen has a loading, an empty and an error state. An error shows the serv
 
 After `npm run seed`, three demo events exist. Open Mic Evening starts within the hour, and check-in opens 3 hours before a slot, so its gate is open straight away.
 
-1. Sign in as the student, open Open Mic Evening and register. My schedule now shows the pass QR and its code.
+1. Sign in as the student, open Open Mic Evening and register. On My schedule, Up next has an Open pass button that shows the pass QR and its code.
 2. In another browser (or a private window), sign in as the club and open **Gate**. Name the gate, then type the student's code. The card turns green: "Admitted".
 3. Type the same code again. The card turns red and says when and at which gate the pass was already used.
 4. Under "Look up a pass", find the code and issue a new QR. The old code now gives "No such pass", and the student's schedule shows the new one.
@@ -218,7 +218,7 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/ready` | anyone | Readiness: `200 { status: "ready" }` if the database answers within 2 s, else `503 not_ready` |
 | `GET` | `/api/health` | anyone | API and database are up (kept for existing callers) |
 | `POST` | `/api/auth/login` | anyone | `{ email, password }` → `{ token, user, permissions }` |
-| `GET` | `/api/auth/me` | signed in | Current user (including `mustChangePassword`) and their permissions |
+| `GET` | `/api/auth/me` | signed in | Current user (including `mustChangePassword`, a student's `studentId` and a club's `facultyAdviser`) and their permissions. There is no endpoint to change these details |
 | `POST` | `/api/auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ token, user, permissions }`. Signs out every other device |
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
 | `GET` | `/api/admin/users` | admin | All users with wallet balances |
@@ -241,7 +241,7 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/bookings/:id/cancel` | club (own), admin | Withdraw a pending or approved booking before it starts (`{ reason? }`) |
 | `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true` |
 | `POST` | `/api/events` | club, admin | Create an event with its slots (see below) |
-| `GET` | `/api/events/schedule` | student, visitor | My registrations in time order, with pass QRs |
+| `GET` | `/api/events/schedule` | student, visitor | My registrations in time order, with pass QRs and when each pass was last checked in (`lastCheckedInAt`) |
 | `GET` | `/api/events/:id` | signed in | The event page: details, fee, slots. The host and admins also see seat counts and the 95% warning |
 | `PATCH` | `/api/events/:id` | host, admin | Change `title`, `details`, `feePaise`, `studentPasses` (the last two lock once anyone registers) |
 | `GET` / `PUT` | `/api/events/:id/poster` | signed in / host, admin | The poster image; upload the raw JPEG, PNG or WebP (up to 1 MB) with its `Content-Type` |
@@ -552,6 +552,7 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 | `0001_initial.sql` | The schema from the first phases: accounts, wallets and the ledger, QRs, rooms and bookings, audit log |
 | `0002_accounts.sql` | Adds the visitor role, `users.org_type` (club or department) and `users.must_change_password` |
 | `0003_events.sql` | Replaces the unused guest and pass sketch tables with events, slots, posters, registrations, passes and check-ins |
+| `0004_profile_details.sql` | Adds `users.student_id` (students only, unique whatever the case) and `users.faculty_adviser` (clubs and departments only) |
 
 - **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.

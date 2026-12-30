@@ -213,7 +213,8 @@ const ATTENDEE_COLUMNS = `
   h.full_name AS host_name, h.org_name AS host_org,
   r.name AS room_name, r.building AS room_building,
   p.id AS pass_id, p.code AS pass_code, p.version AS pass_version, p.nonce AS pass_nonce,
-  p.status AS pass_status`;
+  p.status AS pass_status,
+  (SELECT max(c.checked_in_at) FROM check_ins c WHERE c.pass_id = p.id) AS pass_last_checked_in_at`;
 
 const ATTENDEE_FROM = `
   FROM registrations x

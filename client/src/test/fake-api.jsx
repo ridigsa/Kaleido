@@ -64,9 +64,9 @@ export function fakeApi(routes) {
 }
 
 export const users = {
-  student: { id: 'u-student', email: 'student@kaleido.test', fullName: 'Demo Student', role: 'student', orgName: null, orgType: null, mustChangePassword: false },
+  student: { id: 'u-student', email: 'student@kaleido.test', fullName: 'Demo Student', role: 'student', orgName: null, orgType: null, studentId: 'DEMO26BTECH0001', facultyAdviser: null, mustChangePassword: false },
   visitor: { id: 'u-visitor', email: 'visitor@kaleido.test', fullName: 'Demo Visitor', role: 'visitor', orgName: null, orgType: null, mustChangePassword: false },
-  club: { id: 'u-club', email: 'club@kaleido.test', fullName: 'Dramatics Club Lead', role: 'club', orgName: 'Dramatics Club', orgType: 'club', mustChangePassword: false },
+  club: { id: 'u-club', email: 'club@kaleido.test', fullName: 'Dramatics Club Lead', role: 'club', orgName: 'Dramatics Club', orgType: 'club', studentId: null, facultyAdviser: 'Demo Faculty Adviser', mustChangePassword: false },
   admin: { id: 'u-admin', email: 'admin@kaleido.test', fullName: 'Fest Admin', role: 'admin', orgName: null, orgType: null, mustChangePassword: false },
 };
 

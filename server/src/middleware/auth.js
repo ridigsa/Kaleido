@@ -42,7 +42,8 @@ async function loadSignedInUser(req) {
   }
 
   const { rows } = await query(
-    `SELECT id, email, full_name, role, org_name, org_type, is_active, token_version, must_change_password
+    `SELECT id, email, full_name, role, org_name, org_type, student_id, faculty_adviser, is_active, token_version,
+            must_change_password
        FROM users WHERE id = $1`,
     [claims.sub],
   );

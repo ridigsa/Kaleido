@@ -9,7 +9,7 @@ import { seedDemoEvents } from './demo-events.js';
 // The demo visitor starts the way real visitors will: with a password chosen
 // by someone else, which must be changed at first sign-in.
 export const DEMO_USERS = [
-  { email: 'student@kaleido.test', fullName: 'Demo Student', role: 'student' },
+  { email: 'student@kaleido.test', fullName: 'Demo Student', role: 'student', studentId: 'DEMO26BTECH0001' },
   { email: 'visitor@kaleido.test', fullName: 'Demo Visitor', role: 'visitor', mustChangePassword: true },
   {
     email: 'club@kaleido.test',
@@ -17,6 +17,7 @@ export const DEMO_USERS = [
     role: 'club',
     orgName: 'Dramatics Club',
     orgType: 'club',
+    facultyAdviser: 'Demo Faculty Adviser',
   },
   {
     email: 'department@kaleido.test',
@@ -24,6 +25,7 @@ export const DEMO_USERS = [
     role: 'club',
     orgName: 'Department of Computer Science',
     orgType: 'department',
+    facultyAdviser: 'Demo Faculty Adviser',
   },
   { email: 'vendor@kaleido.test', fullName: 'Chai Corner Owner', role: 'vendor', orgName: 'Chai Corner Stall' },
   { email: 'admin@kaleido.test', fullName: 'Fest Admin', role: 'admin' },
@@ -75,8 +77,9 @@ export async function seed(client) {
   for (const user of DEMO_USERS) {
     const passwordHash = await hashPassword(password);
     await client.query(
-      `INSERT INTO users (email, password_hash, full_name, role, org_name, org_type, must_change_password)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO users (email, password_hash, full_name, role, org_name, org_type, must_change_password,
+                          student_id, faculty_adviser)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (email) DO UPDATE
          SET password_hash        = EXCLUDED.password_hash,
              full_name            = EXCLUDED.full_name,
@@ -84,6 +87,8 @@ export async function seed(client) {
              org_name             = EXCLUDED.org_name,
              org_type             = EXCLUDED.org_type,
              must_change_password = EXCLUDED.must_change_password,
+             student_id           = EXCLUDED.student_id,
+             faculty_adviser      = EXCLUDED.faculty_adviser,
              is_active            = true`,
       [
         user.email,
@@ -93,6 +98,8 @@ export async function seed(client) {
         user.orgName ?? null,
         user.orgType ?? null,
         user.mustChangePassword ?? false,
+        user.studentId ?? null,
+        user.facultyAdviser ?? null,
       ],
     );
     console.log(`  ${user.role.padEnd(8)} ${user.email}`);

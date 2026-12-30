@@ -248,6 +248,8 @@ function toRegistration(row) {
           // Only for an active pass: the text to show as a QR code.
           token: row.pass_token ?? null,
           expiresAt: row.ends_at,
+          // When the pass was last scanned in at a gate, or null if never.
+          lastCheckedInAt: row.pass_last_checked_in_at ?? null,
         }
       : null,
   };

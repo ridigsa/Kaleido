@@ -11,7 +11,18 @@ describe('profile', () => {
     const card = (await screen.findByRole('heading', { name: 'Dramatics Club Lead' })).closest('section');
     expect(within(card).getByText('club@kaleido.test')).toBeInTheDocument();
     expect(within(card).getByText('Club', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Dramatics Club');
+    expect(within(card).getByText('Faculty adviser').nextElementSibling).toHaveTextContent('Demo Faculty Adviser');
+    expect(within(card).queryByText('Student ID')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Change password' })).toHaveAttribute('href', '/account/password');
+  });
+
+  it("shows a student's ID number", async () => {
+    fakeApi(signedInAs(users.student));
+    renderApp('/profile');
+
+    const card = (await screen.findByRole('heading', { name: 'Demo Student' })).closest('section');
+    expect(within(card).getByText('Student ID').nextElementSibling).toHaveTextContent('DEMO26BTECH0001');
+    expect(within(card).queryByText('Faculty adviser')).not.toBeInTheDocument();
   });
 
   it('the old account address still opens it', async () => {

@@ -68,7 +68,7 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
   const { email, password } = parseOr400(loginBody, req.body);
 
   const { rows } = await query(
-    `SELECT id, email, full_name, role, org_name, org_type, is_active, token_version,
+    `SELECT id, email, full_name, role, org_name, org_type, student_id, faculty_adviser, is_active, token_version,
             must_change_password, password_hash
        FROM users WHERE email = $1`,
     [email],
@@ -133,7 +133,8 @@ authRouter.post('/change-password', authenticateBeforePasswordChange, passwordCh
       `UPDATE users
           SET password_hash = $2, must_change_password = false, token_version = token_version + 1
         WHERE id = $1
-        RETURNING id, email, full_name, role, org_name, org_type, token_version, must_change_password`,
+        RETURNING id, email, full_name, role, org_name, org_type, student_id, faculty_adviser, token_version,
+                  must_change_password`,
       [req.user.id, passwordHash],
     );
     await audit(client, {
