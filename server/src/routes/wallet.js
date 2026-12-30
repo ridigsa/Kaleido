@@ -2,11 +2,17 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { HttpError, parseOr400 } from '../lib/errors.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
+import * as wallet from '../modules/wallet/controller.js';
 import { TOPUP_LIMITS, TOPUP_METHODS, topUp } from '../services/wallet.js';
 
 export const walletRouter = Router();
 
 walletRouter.use(authenticate);
+
+// GET /api/wallet               balance, spending by category, number of top-ups
+// GET /api/wallet/transactions  ?filter=all|topups|payments|coupons&q=&before=&limit=
+walletRouter.get('/', requirePermission('wallet:use'), wallet.getWallet);
+walletRouter.get('/transactions', requirePermission('wallet:use'), wallet.listTransactions);
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,100}$/;
 

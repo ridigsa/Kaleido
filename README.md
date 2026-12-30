@@ -116,7 +116,7 @@ server/
     db.js                 Postgres pool, withTransaction (with retries), database ping
     auth/                 Password hashing, JWT, role/permission matrix
     middleware/           Request id, request log, authenticate, requireRole, requirePermission, errors
-    routes/               health (/health, /ready), auth (login, me, logout-all), admin, wallet (top-up), qr, rooms, bookings
+    routes/               health (/health, /ready), auth (login, me, logout-all), admin, wallet (top-up, balance, history), qr, rooms, bookings
     services/             Business logic that spans tables (top-up, QR payments, rooms, bookings)
     lib/ledger.js         Posts ledger legs in deadlock-safe order
     lib/qr.js             Signs and checks the text inside payment QRs
@@ -142,14 +142,14 @@ client/
 
 ## Roles and permissions
 
-Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is.
+Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is. Clubs and departments have no wallet: the students' union funds them outside the app.
 
 | Permission | Student | Visitor | Club | Vendor | Admin |
 | --- | :-: | :-: | :-: | :-: | :-: |
-| Use wallet, see own history | ✓ | | ✓ | ✓ | |
-| Top up wallet | ✓ | | ✓ | | |
-| Buy coupons | ✓ | | | | |
-| Show a QR to pay (from the wallet or with a coupon) | ✓ | | ✓ | | |
+| Use wallet, see own history | ✓ | ✓ | | ✓ | |
+| Top up wallet | ✓ | ✓ | | | |
+| Buy coupons | ✓ | ✓ | | | |
+| Show a QR to pay (from the wallet or with a coupon) | ✓ | ✓ | | | |
 | Verify and redeem payment QRs at a stall | | | | ✓ | |
 | View rooms and availability | ✓ | | ✓ | ✓ | ✓ |
 | Request a room booking | | | ✓ | | |
@@ -206,8 +206,10 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ token, user, permissions }`. Signs out every other device |
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
 | `GET` | `/api/admin/users` | admin | All users with wallet balances |
-| `POST` | `/api/wallet/topup` | student, club | Load money from the mock gateway (see below) |
-| `POST` | `/api/qr` | student, club | Create a single-use payment QR (see below) |
+| `GET` | `/api/wallet` | student, visitor, vendor | Own balance, spending by category (merch, workshops, coupons), money received and number of top-ups |
+| `GET` | `/api/wallet/transactions` | student, visitor, vendor | Own history, newest first: `?filter=all\|topups\|payments\|coupons&q=&before=&limit=`. Each line is signed (+ in, − out) and names the other side: a stall or club by its name, a person by first name only |
+| `POST` | `/api/wallet/topup` | student, visitor | Load money from the mock gateway (see below) |
+| `POST` | `/api/qr` | student, visitor | Create a single-use payment QR (see below) |
 | `GET` | `/api/qr/:id` | the QR's holder | Is my QR still active, used (and where) or expired? |
 | `POST` | `/api/qr/verify` | vendor | Check a scanned QR and see what it pays, without using it |
 | `POST` | `/api/qr/redeem` | vendor | Redeem a scanned QR: money moves and the QR is used up |

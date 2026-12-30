@@ -401,6 +401,9 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | `ON CONFLICT DO NOTHING` for duplicate check-ins | The unique constraint still decides. Doing it this way lets the refusal be audited in a transaction that commits, and the error names the earlier gate and time. |
 | Organisers and admins check people in, each organiser only at their own events | Gate access follows event ownership. Another club's pass is refused (403), and its code is not found (404). |
 | `club` role covers clubs and departments, told apart by `users.org_type` | They have the same permissions. One role keeps the permission table small. |
+| Visitors have a wallet; clubs and departments don't | Visitors top up to buy coupons and pay for paid events. Clubs are funded by the students' union outside the app, so a club wallet would only ever show nothing. |
+| Wallet history pages by ledger entry id, not by page number | Entry ids only grow, so a page that starts "before entry 812" never repeats or skips a line while new payments arrive. |
+| History names the other side of a payment by organisation name, or a person's first name only | A stall needs to know who paid, not their full name. |
 | First sign-in must change the password (`must_change_password`) | Visitors get their first password from another student body. It is checked on every request in `authenticate`, so an old token can't skip it. |
 | Posters stored in their own table, checked by magic bytes, at most 1 MB | Event rows stay small for lists. A renamed file can't be served as an image. No file storage service or upload library is needed. |
 | Numbered, checksummed migrations | Every database has the same history, and an edited migration is refused. |
