@@ -25,8 +25,9 @@ const PAGES = {
   // is too wide for a phone's tab bar, so the tab there says Wallet.
   transactions: { to: '/wallet', label: 'Transactions', short: 'Wallet', icon: 'receipt', permission: 'wallet:use' },
   myEvents: { to: '/manage', label: 'My events', icon: 'star', permission: 'event:manage' },
+  // Asking to host an event, and the room bookings that follow approval.
+  eventRequests: { to: '/requests', label: 'Event requests', short: 'Requests', icon: 'clipboard', permission: 'booking:request' },
   manageEvents: { to: '/manage', label: 'Manage events', short: 'Manage', icon: 'star', permission: 'event:manage' },
-  roomBookings: { to: '/bookings', label: 'Room bookings', short: 'Bookings', icon: 'door', permission: 'booking:read' },
   bookings: { to: '/bookings', label: 'Bookings', icon: 'clipboard', permission: 'booking:read' },
   gate: { to: '/gate', label: 'Gate check-in', short: 'Gate', icon: 'scan', permission: 'checkin:scan' },
   users: { to: '/users', label: 'Users', icon: 'users', permission: 'user:manage' },
@@ -37,7 +38,7 @@ const PAGES = {
 const PANELS = {
   student: ['events', 'schedule', 'myQr', 'wallet', 'coupons', 'map', 'profile'],
   visitor: ['events', 'passes', 'coupons', 'transactions', 'map', 'profile'],
-  club: ['myEvents', 'roomBookings', 'gate', 'events', 'profile'],
+  club: ['myEvents', 'eventRequests', 'gate', 'events', 'profile'],
   vendor: ['wallet', 'events', 'profile'],
   admin: ['bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],
   coupon_desk: ['desk', 'events', 'profile'],

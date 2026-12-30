@@ -4,7 +4,11 @@ import { Link } from 'react-router';
 import { z } from 'zod';
 import { api } from '../api.js';
 import { festDateTime, festDayKey, formatTime, formatTimeRange } from '../format.js';
+import { bookRoomLink } from '../room-links.js';
 import { TextField } from './Field.jsx';
+
+// Pages that build event forms also link to the room request for the event.
+export { bookRoomLink };
 
 // The same limits the server applies (server/src/modules/events/schemas.js).
 const MAX_FEE_PAISE = 10_000_000;
@@ -151,9 +155,6 @@ export function useUsableBookings(event) {
   );
   return { ...bookings, usable };
 }
-
-/** The room request form, set to this event. */
-export const bookRoomLink = (eventId) => `/bookings/new?${new URLSearchParams({ event: eventId })}`;
 
 export function NoBookingsYet({ eventId }) {
   return (

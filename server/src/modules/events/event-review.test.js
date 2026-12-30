@@ -146,6 +146,15 @@ describe('an event request', () => {
     assert.equal(seen.body.review, undefined, 'attendees are not shown the review');
     assert.equal((await registerFor(api, student, request.id, page.slots[0].id)).status, 201);
 
+    // The club's list counts the registration against the event's seats.
+    const card = (await listed(club, `mine=true&q=${encodeURIComponent(request.title)}`)).find(
+      (event) => event.id === request.id,
+    );
+    assert.deepEqual(card.seats, { registered: 1, capacity: page.slots[0].capacity });
+    assert.equal(card.liveNow, false, 'its slot is still to come');
+    const public_ = (await listed(student, `q=${encodeURIComponent(request.title)}`)).find((e) => e.id === request.id);
+    assert.equal(public_.seats, undefined, 'attendees are not shown the totals');
+
     const { rows } = await pool.query(
       `SELECT action, details FROM audit_log WHERE entity_id = $1 AND action LIKE 'event.%' ORDER BY id`,
       [request.id],

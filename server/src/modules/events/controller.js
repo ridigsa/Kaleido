@@ -202,8 +202,15 @@ function toEventCard(row, viewer) {
     // Seats left across the slots still to come, and whether one is 80% taken.
     seatsLeft: row.seats_left,
     fillingFast: row.filling_fast,
+    // A slot is running right now.
+    liveNow: row.live_now,
+    // Organisers: registrations and seats over every slot, past ones too.
     ...(service.canManage(viewer, row.host_id)
-      ? { preferredStartsAt: row.preferred_starts_at, review: toReview(row) }
+      ? {
+          preferredStartsAt: row.preferred_starts_at,
+          review: toReview(row),
+          seats: { registered: row.registered, capacity: row.capacity },
+        }
       : {}),
   };
 }

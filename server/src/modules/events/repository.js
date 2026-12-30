@@ -28,6 +28,7 @@ export async function listEvents(db, { search, hostId, slotsBetween, show, revie
   const { rows } = await db.query(
     `SELECT ${EVENT_COLUMNS},
             s.starts_at, s.ends_at, s.slot_count, s.venues, s.headliner, s.seats_left, s.filling_fast,
+            s.live_now, s.registered, s.capacity,
             count(*) OVER () AS total
        FROM events e
        JOIN users h ON h.id = e.host_id
@@ -38,7 +39,10 @@ export async function listEvents(db, { search, hostId, slotsBetween, show, revie
                 coalesce(bool_or(r.is_headline), false) AS headliner,
                 coalesce(sum(es.capacity - es.registered_count) FILTER (WHERE es.ends_at > now()), 0)::int AS seats_left,
                 coalesce(bool_or(es.ends_at > now() AND es.registered_count < es.capacity
-                                 AND es.registered_count * 5 >= es.capacity * 4), false) AS filling_fast
+                                 AND es.registered_count * 5 >= es.capacity * 4), false) AS filling_fast,
+                coalesce(bool_or(es.starts_at <= now() AND es.ends_at > now()), false) AS live_now,
+                coalesce(sum(es.registered_count), 0)::int AS registered,
+                coalesce(sum(es.capacity), 0)::int AS capacity
            FROM event_slots es
            JOIN bookings b ON b.id = es.booking_id
            JOIN rooms r ON r.id = b.room_id

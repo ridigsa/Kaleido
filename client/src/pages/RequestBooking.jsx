@@ -82,7 +82,7 @@ export default function RequestBooking() {
         empty={
           <Empty title="No approved event to book a room for">
             <p>
-              <Link to="/manage/new">Request an event</Link> first. Once an admin approves it, come back to book its room.
+              <Link to="/requests">Request an event</Link> first. Once an admin approves it, come back to book its room.
             </p>
           </Empty>
         }

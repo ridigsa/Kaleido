@@ -21,7 +21,7 @@ const Desk = lazy(() => import('./pages/Desk.jsx'));
 const Gate = lazy(() => import('./pages/Gate.jsx'));
 const ManageEvent = lazy(() => import('./pages/ManageEvent.jsx'));
 const MyEvents = lazy(() => import('./pages/MyEvents.jsx'));
-const NewEvent = lazy(() => import('./pages/NewEvent.jsx'));
+const EventRequests = lazy(() => import('./pages/EventRequests.jsx'));
 const RequestBooking = lazy(() => import('./pages/RequestBooking.jsx'));
 const Users = lazy(() => import('./pages/Users.jsx'));
 const Wallet = lazy(() => import('./pages/Wallet.jsx'));
@@ -50,7 +50,8 @@ export default function App() {
         <Route path="schedule" element={<Allowed permission="event:register"><Schedule /></Allowed>} />
         <Route path="qr" element={<Allowed permission="event:register"><MyQr /></Allowed>} />
         <Route path="manage" element={<Allowed permission="event:manage"><MyEvents /></Allowed>} />
-        <Route path="manage/new" element={<Allowed permission="booking:request"><NewEvent /></Allowed>} />
+        <Route path="manage/new" element={<Navigate to="/requests" replace />} />
+        <Route path="requests" element={<Allowed permission="booking:request"><EventRequests /></Allowed>} />
         <Route path="manage/:id" element={<Allowed permission="event:manage"><ManageEvent /></Allowed>} />
         <Route path="map" element={<CampusMap />} />
         <Route path="wallet" element={<Allowed permission="wallet:use"><Wallet /></Allowed>} />

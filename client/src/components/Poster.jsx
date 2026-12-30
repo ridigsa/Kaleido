@@ -2,6 +2,17 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiBlob } from '../api.js';
 
+export const POSTER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const POSTER_MAX_BYTES = 1024 * 1024;
+export const POSTER_HINT = 'JPEG, PNG or WebP, up to 1 MB. A tall image (3 by 4) fits best.';
+
+/** Why a chosen file can't be a poster, or null if it can. The server checks again. */
+export function posterProblem(file) {
+  if (!POSTER_TYPES.includes(file.type)) return 'Choose a JPEG, PNG or WebP image.';
+  if (file.size > POSTER_MAX_BYTES) return 'Choose an image of 1 MB or less.';
+  return null;
+}
+
 /**
  * An event poster. Posters are behind sign-in, so an <img src> can't load
  * them directly: the image is fetched with the token and shown from a blob

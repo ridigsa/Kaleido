@@ -170,13 +170,13 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 
 ## Web app
 
-A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Map, Desk), and Log out moves to the Profile page. A student's seven tabs fit on a 375 px phone with slightly smaller words.
+A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Map, Desk, Requests), and Log out moves to the Profile page. A student's seven tabs fit on a 375 px phone with slightly smaller words.
 
 | Account | Side panel |
 | --- | --- |
 | Student | Events, My schedule, My QR, Wallet, Coupons, Campus map, Profile |
 | Visitor | Events, My passes, Coupons, Transactions, Campus map, Profile |
-| Club or department | My events, Room bookings, Gate check-in, Events, Profile |
+| Club or department | My events, Event requests, Gate check-in, Events, Profile |
 | Vendor | Wallet, Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
 | Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
@@ -188,11 +188,11 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Events | `/events` | Everyone | Search, chips for each fest day still to come and for the kind (headliners, clubs, departments), and a switch to group by club. Headliners (a slot in the main auditorium or on the library lawn) get their own row first. Each tile shows seats left, Filling fast or Full. A click opens the event in a drawer to register; the filters and the open event are kept in the URL |
 | Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot. For a paid event the fee is shown as paid from the wallet, and Register asks once more ("Pay ₹150 and register") before any money moves; too little balance links to the wallet. Organisers see registered/capacity and the 95% warning |
 | My schedule | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used, Ended or Cancelled. A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
-| My events / Manage events | `/manage` | Clubs, admins | A club's own events, a request marked Waiting for approval or Not approved; admins see the requests waiting for them first, then every upcoming event |
-| Request an event | `/manage/new` | Clubs | Name, type, details, fee, student passes and an optional preferred day and time. An admin approves it or turns it down with a note |
-| Manage event | `/manage/:id` | Clubs, admins | Where the request stands: an admin approves it here, or turns it down with a note the club then sees. Edit details and upload a poster; once approved, book a room, add, move or remove slots, and see live footfall. The fee is fixed once approved |
+| My events / Manage events | `/manage` | Clubs, admins | Live now, seats filled and registrations across the club's events. Each event is a tile with its poster, date, room and where it is: Waiting for approval, Not approved, Draft (approved, no slots), Published, Live or Done. Picking a tile opens it below (`?event=` in the URL): description, poster upload, a table of slots (time, room, capacity, registered, Edit, Remove) with Add a slot, and beside it each slot's check-ins against registrations with the 95% full notes. A Mine / All clubs switch shows every club's upcoming events, read-only. Admins see the requests waiting for them first, then every upcoming event, and manage any of them the same way |
+| Event requests | `/requests` | Clubs | Pending, approved and rejected counts; a form to request an event (name, type, details, fee, student passes, an optional preferred day and time, and an optional poster, uploaded once the request is in); how it works (apply, an admin approves, book a room); each request with its date and status, the admin's note on a rejection and Book a room once approved; the room bookings still to come. `/manage/new` opens it too |
+| Manage event | `/manage/:id` | Clubs, admins | Where the request stands: an admin approves it here, or turns it down with a note the club then sees. Edit details and upload a poster; once approved, book a room, add, move or remove slots, and see footfall by slot and by hour. The fee is fixed once approved |
 | Gate | `/gate` | Clubs, admins | Check people in by camera or typed code; look up a pass to cancel it or issue a new QR |
-| Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests; admins approve or reject pending ones |
+| Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests (linked from Event requests); admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick one of your approved events, a time (an event's preferred time fills in) and a headcount, see the free rooms, send a request |
 | My QR (visitors: My passes) | `/qr` | Students, visitors | Pay a stall: pick an amount (₹1 to ₹5,000), make a one-time QR and show it; it counts down its two minutes and turns to Used (with the stall's name) or Expired on its own, and the balance updates once a stall scans it. The next pass large, with its backup code, and every pass with its state; a pass opens full screen. Too little balance links to the wallet |
 | Wallet (visitors: Transactions) | `/wallet` | Students, visitors, vendors | Balance, money spent and number of top-ups (a stall sees money received instead). Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (merch, workshops, coupons) and the full history: filter by top-ups, payments or coupons, search by place, signed amounts, older lines on demand |
@@ -212,7 +212,7 @@ After `npm run seed`, three approved demo events are listed. Open Mic Evening st
 2. In another browser (or a private window), sign in as the club and open **Gate**. Name the gate, then type the student's code. The card turns green: "Admitted".
 3. Type the same code again. The card turns red and says when and at which gate the pass was already used.
 4. Under "Look up a pass", find the code and issue a new QR. The old code now gives "No such pass", and the student's schedule shows the new one.
-5. Open **My events**, then Open Mic Evening, to see the check-in in the footfall tables.
+5. Open **My events** and pick Open Mic Evening to see the check-in beside its slots; **Hour by hour** opens the full footfall tables.
 
 The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
 
@@ -220,9 +220,9 @@ The camera needs a secure page: `localhost` in development, or HTTPS when deploy
 
 The seed also adds two requests from the club: Robotics Showcase waits for approval, and Midnight Bonfire Jam was turned down with a note.
 
-1. Sign in as the club and open **My events**, then **Request an event**. Give it a name, a type, a fee and a preferred day, and send it. The page says Waiting for approval, with no slots yet.
+1. Sign in as the club and open **Event requests**. Give it a name, a type, a fee and a preferred day, and send it. It joins Your requests as Waiting for approval, and the Pending count goes up.
 2. Sign in as the admin and open **Manage events**. The request is under Waiting for approval. Open it and press **Approve event**, or type a note and press **Turn it down**.
-3. Back as the club, open the event: **Book a room** opens the room request for it, starting from the preferred time. Once the admin approves the room under **Room bookings**, add the slots on the event page.
+3. Back as the club, on **Event requests** the request now says Approved: **Book a room** opens the room request for it, starting from the preferred time. Once the admin approves the room under **Bookings**, pick the event on **My events** and add its slots.
 
 ### Try the coupon flow
 
@@ -272,7 +272,7 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/bookings/:id/approve` | admin | Approve a pending request (`{ note? }`) |
 | `POST` | `/api/bookings/:id/reject` | admin | Reject a pending request (`{ note }`, required) |
 | `POST` | `/api/bookings/:id/cancel` | club (own), admin | Withdraw a pending or approved booking before it starts (`{ reason? }`) |
-| `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `show=headliners\|clubs\|departments`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true` for their own, requests included, and `review=pending\|approved\|rejected` to pick by status; an admin asking `review=pending` without `mine` gets every club's requests, the queue to approve. Only approved events are listed for anyone else. Each event says if it is a `headliner`, its `seatsLeft` in slots still to come, and `fillingFast` (a slot at least 80% taken but not full); the host and admins also see its `review` |
+| `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `show=headliners\|clubs\|departments`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true` for their own, requests included, and `review=pending\|approved\|rejected` to pick by status; an admin asking `review=pending` without `mine` gets every club's requests, the queue to approve. Only approved events are listed for anyone else. Each event says if it is a `headliner`, its `seatsLeft` in slots still to come, `fillingFast` (a slot at least 80% taken but not full) and `liveNow` (a slot running right now); the host and admins also see its `review` and `seats` (`registered` and `capacity` over all its slots, past ones too) |
 | `GET` | `/api/events/days` | signed in | Fest days still to come that have events, with how many each has (two weeks at most) |
 | `POST` | `/api/events` | club, admin | Request an event (see below). It waits for an admin; one an admin creates is approved at once |
 | `POST` | `/api/events/:id/review` | admin | Approve or reject a request: `{ decision: "approve" \| "reject", note }`, the note needed to reject. Final |

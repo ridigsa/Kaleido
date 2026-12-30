@@ -8,7 +8,7 @@ import { useDocumentTitle } from '../components/Layout.jsx';
 import { Empty, QueryView, TraceLine } from '../components/States.jsx';
 import { formatTimeRange, hostName } from '../format.js';
 
-const STATUS_LABELS = { pending: 'Waiting for review', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
+export const BOOKING_STATUS_LABELS = { pending: 'Waiting for review', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
 
 // Refusals worth explaining beyond the server's own message.
 export const BOOKING_MESSAGES = {
@@ -68,7 +68,7 @@ function PendingReview() {
 
 function BookingList({ title }) {
   const [params, setParams] = useSearchParams();
-  const status = STATUS_LABELS[params.get('status')] ? params.get('status') : null;
+  const status = BOOKING_STATUS_LABELS[params.get('status')] ? params.get('status') : null;
   const bookings = useQuery(bookingsQuery(status));
 
   return (
@@ -82,7 +82,7 @@ function BookingList({ title }) {
           onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {})}
         >
           <option value="">Every status</option>
-          {Object.entries(STATUS_LABELS).map(([value, label]) => (
+          {Object.entries(BOOKING_STATUS_LABELS).map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
@@ -93,7 +93,7 @@ function BookingList({ title }) {
         query={bookings}
         loadingLabel="Loading bookings"
         isEmpty={(list) => list.length === 0}
-        empty={<Empty title={status ? `No bookings ${STATUS_LABELS[status].toLowerCase()}` : 'No bookings yet'} />}
+        empty={<Empty title={status ? `No bookings ${BOOKING_STATUS_LABELS[status].toLowerCase()}` : 'No bookings yet'} />}
       >
         {(list) => (
           <ul className="booking-list">
@@ -119,7 +119,7 @@ function BookingItem({ booking, review = false }) {
     <li className="booking">
       <div className="booking-main">
         <p className="booking-title">
-          <strong>{booking.title}</strong> <span className={`tag status-${booking.status}`}>{STATUS_LABELS[booking.status]}</span>
+          <strong>{booking.title}</strong> <span className={`tag status-${booking.status}`}>{BOOKING_STATUS_LABELS[booking.status]}</span>
         </p>
         <p className="small">
           {booking.room.name} · {formatTimeRange(booking.startsAt, booking.endsAt)}

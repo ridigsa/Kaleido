@@ -381,7 +381,7 @@ Organiser pages (bookings, event management, gate), the wallet and the DoSM desk
 
 - **Queries:** keys are grouped by domain (`events`, `schedule`, `bookings`, `rooms`, `wallet`, `coupons`), so one mutation can refresh everything it affects. Registering invalidates `events` and `schedule`; approving a booking invalidates `bookings` and `rooms`; approving an event invalidates the `events` lists, so the admin's queue and the club's list both catch up; ordering a coupon invalidates `coupons` and `wallet`.
 - **Live QRs:** a payment QR on My QR and a coupon QR on Coupons use one `LiveQr` component. It counts down, asks the server every 3 seconds whether the QR was used, and when it was, invalidates the keys it was given (`wallet`, plus `coupons` for a coupon) so the balance and the coupon list catch up.
-- **Writes that return the row:** editing an event returns the whole event, so `ManageEvent` writes it straight into the cache instead of fetching again.
+- **Writes that return the row:** editing an event returns the whole event, so the event's page and My events write it straight into the cache instead of fetching again. Both edit the poster and slots through the same parts (`components/EventEditing.jsx`) and share the event's cache entry, so a slot added on one shows on the other.
 - **Retries:** only network failures and 5xx responses are retried, at most twice. A 4xx is an answer, and retrying it would repeat the same refusal.
 - **Forms:** react-hook-form with zod schemas that mirror the server's limits (booking length 15 minutes to 12 hours, title length, a fee of at most ₹1,00,000 with at most two decimals). They catch mistakes before a request is sent. The server validates again and its message is shown if it still refuses.
 - **Filters in the URL:** the event list keeps search, dates, sort and page in the query string, so the back button and shared links work.
@@ -492,6 +492,9 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Closed and ended offers fold away on the desk | They pile up over a fest; the open ones are what DoSM works with. |
 | Seven phone tabs keep their words and shrink them slightly | "Schedule" and "Coupons" are clearer than further abbreviations, and at 0.62 rem they fit the 47 px a tab gets on a 375 px phone. |
 | Money in and out differ by sign and weight, not red and green | Red stays for errors, and the sign reads the same for colour-blind people and screen readers. |
+| My events opens the picked event under its tiles, with the event in the URL (`?event=`) | A club checks and changes several events in a sitting; staying on one page keeps the others in view, and the URL keeps the back button and shared links working. The full page at `/manage/:id` stays for details, the admin's decision and the hour-by-hour footfall. |
+| Event requests holds the form, the requests and the club's coming room bookings on one page | Applying, waiting and booking are one flow for a club; seeing where each request stands next to the form answers "did it go through?" without a second page. The panel's separate Room bookings tab went, since this page links to the full list. |
+| A request's poster uploads after the request is in, and a failed upload doesn't undo it | The poster endpoint needs the event, and a request is worth keeping without one; the page says the poster failed so it can be added from My events. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
 ## Known limits

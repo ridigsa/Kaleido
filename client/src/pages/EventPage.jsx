@@ -6,7 +6,8 @@ import { useAuth } from '../auth.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
 import Poster from '../components/Poster.jsx';
 import { Empty, QueryView, TraceLine } from '../components/States.jsx';
-import { festDayKey, formatRupees, formatTime, formatTimeRange, hostName } from '../format.js';
+import { formatRupees, formatTimeRange, hostName } from '../format.js';
+import { biggerRoomLink } from '../room-links.js';
 
 // What a refused registration means for the person who pressed the button.
 export const REGISTER_MESSAGES = {
@@ -211,16 +212,4 @@ function OrganiserNumbers({ event, slot }) {
       )}
     </>
   );
-}
-
-// The request form for this event, filled in with this slot's time and more seats than its room.
-export function biggerRoomLink(event, slot) {
-  const params = new URLSearchParams({
-    event: event.id,
-    day: festDayKey(slot.startsAt),
-    start: formatTime(slot.startsAt),
-    end: formatTime(slot.endsAt),
-    people: String(slot.capacity + 1),
-  });
-  return `/bookings/new?${params}`;
 }

@@ -141,7 +141,7 @@ describe('requesting a room', () => {
     renderApp('/bookings/new');
 
     expect(await screen.findByText('No approved event to book a room for')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Request an event' })).toHaveAttribute('href', '/manage/new');
+    expect(screen.getByRole('link', { name: 'Request an event' })).toHaveAttribute('href', '/requests');
     expect(screen.queryByRole('form', { name: 'When and how many' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.path === '/api/rooms')).toBe(false);
   });

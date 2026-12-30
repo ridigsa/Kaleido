@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { api } from '../api.js';
 import { formatDay, formatTime, formatTimeRange } from '../format.js';
+import { NearlyFull } from './EventEditing.jsx';
+import { Card } from './Page.jsx';
 import { QueryView } from './States.jsx';
 
 const HOUR = 3_600_000;
@@ -11,13 +14,16 @@ const number = new Intl.NumberFormat('en-IN');
  * pass (counted at their slot's start hour). Both parts are always shown,
  * so nobody mistakes one for the other.
  */
-export default function Footfall({ eventId }) {
-  const footfall = useQuery({
+const useFootfall = (eventId) =>
+  useQuery({
     queryKey: ['events', 'footfall', eventId],
     queryFn: () => api(`/events/${eventId}/footfall`),
     // The gates keep checking people in while this page is open.
     refetchInterval: 30_000,
   });
+
+export default function Footfall({ eventId }) {
+  const footfall = useFootfall(eventId);
 
   return (
     <section className="card" aria-labelledby="footfall-heading">
@@ -39,6 +45,71 @@ export default function Footfall({ eventId }) {
         )}
       </QueryView>
     </section>
+  );
+}
+
+/**
+ * The narrow card on My events: each slot's check-ins against its
+ * registrations, and the notes for slots 95% full or more. The event's own
+ * page has the full picture, hour by hour.
+ */
+export function FootfallSummary({ event }) {
+  const footfall = useFootfall(event.id);
+  return (
+    <Card
+      title="Footfall"
+      subtitle="Check-ins against registrations, per slot."
+      actions={<Link to={`/manage/${event.id}`}>Hour by hour</Link>}
+    >
+      <div className="footfall-summary">
+        <NearlyFull event={event} />
+        <QueryView
+          query={footfall}
+          loadingLabel="Loading footfall"
+          isEmpty={(data) => data.bySlot.length === 0}
+          empty={<p className="muted small">No slots yet. Footfall shows here once the event has some.</p>}
+        >
+          {(data) => (
+            <>
+              <p className="footfall-total">
+                <strong>{number.format(data.total.footfall)}</strong> footfall so far
+              </p>
+              <ul className="slot-meters">
+                {data.bySlot.map((slot) => (
+                  <SlotMeter key={slot.slotId} slot={slot} />
+                ))}
+              </ul>
+            </>
+          )}
+        </QueryView>
+      </div>
+    </Card>
+  );
+}
+
+// Checked in, and registrations that needed no pass, out of everyone registered.
+function SlotMeter({ slot }) {
+  const share = (value) => (slot.registered > 0 ? `${(value / slot.registered) * 100}%` : '0%');
+  return (
+    <li className="slot-meter">
+      <p className="slot-meter-head">
+        <span>
+          Slot {slot.number} <span className="muted small">{formatTimeRange(slot.startsAt, slot.endsAt)}</span>
+        </span>
+        <span className="small">
+          {number.format(slot.checkedIn)} of {number.format(slot.registered)} checked in
+        </span>
+      </p>
+      <div className="hour-bar meter-track" aria-hidden="true">
+        {slot.checkedIn > 0 && <span className="segment segment-pass" style={{ width: share(slot.checkedIn) }} />}
+        {slot.registeredWithoutPass > 0 && (
+          <span className="segment segment-nopass" style={{ width: share(slot.registeredWithoutPass) }} />
+        )}
+      </div>
+      {slot.registeredWithoutPass > 0 && (
+        <p className="muted small">{number.format(slot.registeredWithoutPass)} registered with no pass needed</p>
+      )}
+    </li>
   );
 }
 

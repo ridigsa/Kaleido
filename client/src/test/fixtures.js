@@ -18,6 +18,7 @@ export function eventCard(overrides = {}) {
     headliner: false,
     seatsLeft: 40,
     fillingFast: false,
+    liveNow: false,
     ...overrides,
   };
 }

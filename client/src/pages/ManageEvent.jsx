@@ -1,51 +1,28 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useParams } from 'react-router';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import { PosterUpload, SlotsTable, useEventChange } from '../components/EventEditing.jsx';
 import {
-  NoBookingsYet,
   REVIEW_LABELS,
   SettingsFields,
   bookRoomLink,
-  SlotFields,
-  emptySlot,
+  eventTypeLabel,
   paiseToRupees,
   rupeesToPaise,
   settingsSchema,
-  slotSchema,
-  slotToForm,
-  eventTypeLabel,
-  toSlotBody,
-  useUsableBookings,
 } from '../components/EventFields.jsx';
 import { TextField } from '../components/Field.jsx';
 import Footfall from '../components/Footfall.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
 import Poster from '../components/Poster.jsx';
 import { Empty, ErrorState, QueryView } from '../components/States.jsx';
-import { formatDay, formatRupees, formatTime, formatTimeRange } from '../format.js';
-import { biggerRoomLink } from './EventPage.jsx';
-
-const POSTER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const POSTER_MAX_BYTES = 1024 * 1024;
+import { formatDay, formatRupees, formatTime } from '../format.js';
 
 const lockedSettingsSchema = settingsSchema.pick({ title: true, eventType: true, details: true });
-
-/** Every change returns the whole event page; show it straight away. */
-function useEventChange(eventId, request) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: request,
-    onSuccess: (event) => {
-      queryClient.setQueryData(['events', 'detail', eventId], event);
-      queryClient.invalidateQueries({ queryKey: ['events', 'list'] });
-      queryClient.invalidateQueries({ queryKey: ['events', 'footfall', eventId] });
-    },
-  });
-}
 
 export default function ManageEvent() {
   const { id } = useParams();
@@ -134,7 +111,7 @@ function ReviewSection({ event }) {
         ))}
       {status === 'rejected' && (
         <p className="small">
-          That decision is final. <Link to="/manage/new">Send a new request</Link> with the changes the admin asked for.
+          That decision is final. <Link to="/requests">Send a new request</Link> with the changes the admin asked for.
         </p>
       )}
       {status === 'approved' && can('booking:request') && (
@@ -264,19 +241,6 @@ function SettingsSection({ event }) {
 }
 
 function PosterSection({ event }) {
-  const [problem, setProblem] = useState(null);
-  const upload = useEventChange(event.id, (file) => api(`/events/${event.id}/poster`, { method: 'PUT', file }));
-
-  function choose(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!POSTER_TYPES.includes(file.type)) return setProblem('Choose a JPEG, PNG or WebP image.');
-    if (file.size > POSTER_MAX_BYTES) return setProblem('Choose an image of 1 MB or less.');
-    setProblem(null);
-    upload.mutate(file);
-  }
-
   return (
     <section className="card poster-section" aria-labelledby="poster-heading">
       <h2 id="poster-heading">Poster</h2>
@@ -285,190 +249,16 @@ function PosterSection({ event }) {
       ) : (
         <p className="muted small">No poster yet. Events without one show their first letter.</p>
       )}
-      <div className="field">
-        <label htmlFor="poster-file">{event.posterUrl ? 'Replace the poster' : 'Upload a poster'}</label>
-        <p id="poster-hint" className="hint">
-          JPEG, PNG or WebP, up to 1 MB. A tall image (3 by 4) fits best.
-        </p>
-        <input
-          id="poster-file"
-          type="file"
-          accept={POSTER_TYPES.join(',')}
-          aria-describedby="poster-hint"
-          disabled={upload.isPending}
-          onChange={choose}
-        />
-      </div>
-      {upload.isPending && <p className="muted small" role="status">Uploading…</p>}
-      {problem && (
-        <p className="field-error" role="alert">
-          {problem}
-        </p>
-      )}
-      {upload.isError && <ErrorState error={upload.error} />}
+      <PosterUpload event={event} />
     </section>
   );
 }
 
 function SlotsSection({ event }) {
-  const bookings = useUsableBookings(event);
-  const [adding, setAdding] = useState(false);
-  const add = useEventChange(event.id, (slot) => api(`/events/${event.id}/slots`, { method: 'POST', body: slot }));
-
   return (
     <section className="card" aria-labelledby="manage-slots-heading">
       <h2 id="manage-slots-heading">Slots</h2>
-      {event.slots.length === 0 ? (
-        <p className="muted">No slots yet, so the event is not listed for attendees.</p>
-      ) : (
-        <ul className="slot-list">
-          {event.slots.map((slot) => (
-            <ManagedSlot key={slot.id} event={event} slot={slot} bookings={bookings.usable} />
-          ))}
-        </ul>
-      )}
-      {adding ? (
-        <SlotEditor
-          title="New slot"
-          defaults={emptySlot}
-          bookings={bookings.usable}
-          mutation={add}
-          submitLabel="Add slot"
-          onSubmit={(form) => add.mutate(toSlotBody(form), { onSuccess: () => setAdding(false) })}
-          onCancel={() => setAdding(false)}
-        />
-      ) : bookings.isSuccess && bookings.usable.length === 0 ? (
-        <NoBookingsYet eventId={event.id} />
-      ) : (
-        <button type="button" onClick={() => setAdding(true)} disabled={!bookings.isSuccess}>
-          Add a slot
-        </button>
-      )}
+      <SlotsTable event={event} />
     </section>
-  );
-}
-
-function ManagedSlot({ event, slot, bookings }) {
-  const [mode, setMode] = useState('view');
-  const change = useEventChange(event.id, (changes) =>
-    api(`/events/${event.id}/slots/${slot.id}`, { method: 'PATCH', body: changes }),
-  );
-  const remove = useEventChange(event.id, () => api(`/events/${event.id}/slots/${slot.id}`, { method: 'DELETE' }));
-  const current = slotToForm(slot);
-
-  // Send only what moved: the booking, the times, or both.
-  function submitChange(form) {
-    const next = toSlotBody(form);
-    const changes = {};
-    if (form.bookingId !== slot.bookingId) changes.bookingId = form.bookingId;
-    if (next.startsAt !== new Date(slot.startsAt).toISOString() || next.endsAt !== new Date(slot.endsAt).toISOString()) {
-      changes.startsAt = next.startsAt;
-      changes.endsAt = next.endsAt;
-    }
-    if (Object.keys(changes).length === 0) return setMode('view');
-    change.mutate(changes, { onSuccess: () => setMode('view') });
-  }
-
-  return (
-    <li className="slot managed-slot">
-      <div className="slot-main">
-        <p className="slot-title">
-          <span className="muted">Slot {slot.number}</span> {formatTimeRange(slot.startsAt, slot.endsAt)}
-        </p>
-        <p className="muted small">{slot.venue.name}</p>
-        <p className="small">
-          {slot.registered} of {slot.capacity} seats taken
-          {slot.hasEnded && ' · ended'}
-        </p>
-        {slot.nearlyFull && (
-          <div className="warning small" role="note">
-            <p>{slot.warning}</p>
-            {!slot.hasEnded && <Link to={biggerRoomLink(event, slot)}>Book a bigger room</Link>}
-          </div>
-        )}
-      </div>
-      {mode === 'view' && !slot.hasEnded && (
-        <div className="slot-action actions">
-          <button type="button" onClick={() => setMode('edit')}>
-            Change
-          </button>
-          <button
-            type="button"
-            className="danger"
-            onClick={() => setMode('remove')}
-            disabled={slot.registered > 0}
-            aria-describedby={slot.registered > 0 ? `keep-${slot.id}` : undefined}
-          >
-            Remove
-          </button>
-        </div>
-      )}
-      {mode === 'view' && slot.registered > 0 && !slot.hasEnded && (
-        <p id={`keep-${slot.id}`} className="hint slot-feedback">
-          People have registered, so this slot can move to another booking but not be removed.
-        </p>
-      )}
-      {mode === 'edit' && (
-        <div className="slot-feedback">
-          <SlotEditor
-            title={`Change slot ${slot.number}`}
-            defaults={current}
-            bookings={bookings}
-            mutation={change}
-            submitLabel="Save slot"
-            hint={
-              slot.registered > 0
-                ? 'People have registered, so its time stays; pick another booking to move it to a different room.'
-                : 'Move it to another of your bookings, change its time, or both.'
-            }
-            onSubmit={submitChange}
-            onCancel={() => setMode('view')}
-          />
-        </div>
-      )}
-      {mode === 'remove' && (
-        <div className="slot-feedback confirm">
-          <p>Remove slot {slot.number}? Its booking stays yours, to use or cancel.</p>
-          <div className="actions">
-            <button type="button" className="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-              Yes, remove it
-            </button>
-            <button type="button" onClick={() => setMode('view')}>
-              Keep it
-            </button>
-          </div>
-          {remove.isError && <ErrorState error={remove.error} />}
-        </div>
-      )}
-    </li>
-  );
-}
-
-function SlotEditor({ title, defaults, bookings, mutation, submitLabel, hint, onSubmit, onCancel }) {
-  const {
-    register,
-    handleSubmit,
-    setValue,
-    getValues,
-    formState: { errors },
-  } = useForm({ resolver: zodResolver(slotSchema), defaultValues: defaults });
-
-  return (
-    <form className="slot-editor form-stack" aria-label={title} onSubmit={handleSubmit(onSubmit)} noValidate>
-      <p className="slot-entry-head">
-        <strong>{title}</strong>
-      </p>
-      {hint && <p className="hint">{hint}</p>}
-      <SlotFields register={register} errors={errors} setValue={setValue} getValues={getValues} bookings={bookings} />
-      {mutation.isError && <ErrorState error={mutation.error} />}
-      <div className="actions">
-        <button className="primary" type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Saving…' : submitLabel}
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }

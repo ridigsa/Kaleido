@@ -164,18 +164,33 @@ describe('managing an event', () => {
 
     const slots = (await screen.findByRole('heading', { name: 'Slots' })).closest('section');
     expect(within(slots).getByRole('note')).toHaveTextContent('Slot 1 is 96/100 full.');
-    expect(within(slots).getByRole('button', { name: 'Remove' })).toBeDisabled();
+    const row = within(slots).getByRole('row', { name: /Slot 1/ });
+    expect(row).toHaveTextContent('Library Lawns Stage10096');
+    expect(within(row).getByRole('button', { name: 'Remove slot 1' })).toBeDisabled();
+    expect(within(row).getByRole('button', { name: 'Remove slot 1' })).toHaveAccessibleDescription(
+      'A slot people have registered for can move to another booking, but not be removed.',
+    );
 
-    await user.click(within(slots).getByRole('button', { name: 'Change' }));
-    const editor = await within(slots).findByRole('form', { name: 'Change slot 1' });
+    await user.click(within(row).getByRole('button', { name: 'Edit slot 1' }));
+    const editor = await within(slots).findByRole('form', { name: 'Edit slot 1' });
     expect(within(editor).queryByRole('option', { name: /Main Hall/ })).not.toBeInTheDocument();
     await user.selectOptions(within(editor).getByLabelText('Room booking'), 'b-oat');
     await user.click(within(editor).getByRole('button', { name: 'Save slot' }));
 
-    expect(await within(slots).findByText('96 of 1500 seats taken')).toBeInTheDocument();
+    await waitFor(() => expect(within(slots).getByRole('row', { name: /Slot 1/ })).toHaveTextContent('OAT150096'));
+    expect(within(slots).queryByRole('form')).not.toBeInTheDocument();
     expect(writes(calls)).toEqual([
       expect.objectContaining({ method: 'PATCH', path: '/api/events/e1/slots/s1', body: { bookingId: 'b-oat' } }),
     ]);
+  });
+
+  it('points to booking a room when no approved booking can take a slot', async () => {
+    fakeApi(manageRoutes(managedEvent({ slots: [] }), { 'GET /api/bookings': () => ({ bookings: [] }) }));
+    renderApp('/manage/e1');
+
+    const slots = (await screen.findByRole('heading', { name: 'Slots' })).closest('section');
+    expect(await within(slots).findByRole('link', { name: 'Book a room' })).toHaveAttribute('href', '/bookings/new?event=e1');
+    expect(within(slots).queryByRole('button', { name: 'Add a slot' })).not.toBeInTheDocument();
   });
 
   it('shows the server reason when a slot cannot move', async () => {
@@ -188,8 +203,8 @@ describe('managing an event', () => {
     const user = userEvent.setup();
     renderApp('/manage/e1');
 
-    await user.click(await screen.findByRole('button', { name: 'Change' }));
-    const editor = screen.getByRole('form', { name: 'Change slot 1' });
+    await user.click(await screen.findByRole('button', { name: 'Edit slot 1' }));
+    const editor = screen.getByRole('form', { name: 'Edit slot 1' });
     await user.clear(within(editor).getByLabelText('To'));
     await user.type(within(editor).getByLabelText('To'), '21:00');
     await user.click(within(editor).getByRole('button', { name: 'Save slot' }));
@@ -254,7 +269,7 @@ describe('the approval of an event', () => {
     const approval = (await screen.findByRole('heading', { name: 'Approval' })).closest('section');
     expect(approval).toHaveTextContent('Not approved');
     expect(approval).toHaveTextContent(`Admin note: ${note}`);
-    expect(within(approval).getByRole('link', { name: 'Send a new request' })).toHaveAttribute('href', '/manage/new');
+    expect(within(approval).getByRole('link', { name: 'Send a new request' })).toHaveAttribute('href', '/requests');
   });
 
   it('offers to book a room once approved, with the fee fixed', async () => {
