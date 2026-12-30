@@ -4,6 +4,7 @@ export const ROLE_LABELS = {
   club: 'Club',
   vendor: 'Vendor',
   admin: 'Admin',
+  coupon_desk: 'Coupon desk',
 };
 
 // Clubs and departments share the club role; org_type tells them apart.
@@ -24,5 +25,6 @@ export const DEMO_ACCOUNTS = [
   { role: 'club', label: 'Department', email: 'department@kaleido.test' },
   { role: 'vendor', label: 'Vendor', email: 'vendor@kaleido.test' },
   { role: 'admin', label: 'Admin', email: 'admin@kaleido.test' },
+  { role: 'coupon_desk', label: 'DoSM', email: 'dosm@kaleido.test' },
 ];
 export const SHOW_DEMO_LOGINS = import.meta.env.DEV || import.meta.env.VITE_DEMO_LOGINS === 'true';

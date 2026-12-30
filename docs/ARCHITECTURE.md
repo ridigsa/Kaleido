@@ -342,11 +342,12 @@ flowchart LR
 
 `App.jsx` holds the routes. `Allowed` wraps each page that needs a permission and shows "not available for your account" otherwise. The permission list comes from `GET /api/auth/me`, which builds it with the same `permissionsFor` the server checks against, so the menu and the guards can't drift from the server. They are a convenience only: the server checks every request.
 
-Organiser pages (bookings, event management, gate) are loaded only when first opened. Attendees never download them, and the QR reader (jsqr) comes only with the gate page, in a 139 kB chunk of its own.
+Organiser pages (bookings, event management, gate), the wallet and the DoSM desk are loaded only when first opened. Attendees never download the organiser pages. The QR reader (jsqr with the camera component) is a 132 kB chunk of its own, shared by the gate page and the Coupons page, which loads it only when Collect is pressed.
 
 ### Server state and forms
 
-- **Queries:** keys are grouped by domain (`events`, `schedule`, `bookings`, `rooms`), so one mutation can refresh everything it affects. Registering invalidates `events` and `schedule`; approving a booking invalidates `bookings` and `rooms`.
+- **Queries:** keys are grouped by domain (`events`, `schedule`, `bookings`, `rooms`, `wallet`, `coupons`), so one mutation can refresh everything it affects. Registering invalidates `events` and `schedule`; approving a booking invalidates `bookings` and `rooms`; ordering a coupon invalidates `coupons` and `wallet`.
+- **Live QRs:** a payment QR on My QR and a coupon QR on Coupons use one `LiveQr` component. It counts down, asks the server every 3 seconds whether the QR was used, and when it was, invalidates the keys it was given (`wallet`, plus `coupons` for a coupon) so the balance and the coupon list catch up.
 - **Writes that return the row:** editing an event returns the whole event, so `ManageEvent` writes it straight into the cache instead of fetching again.
 - **Retries:** only network failures and 5xx responses are retried, at most twice. A 4xx is an answer, and retrying it would repeat the same refusal.
 - **Forms:** react-hook-form with zod schemas that mirror the server's limits (booking length 15 minutes to 12 hours, title length, a fee of at most ₹1,00,000 with at most two decimals). They catch mistakes before a request is sent. The server validates again and its message is shown if it still refuses.
@@ -443,6 +444,10 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Coupon orders are their own table, not a new coupon status | A coupon must exist and be spendable the moment it is made; an order is money paid for one not yet handed over. Keeping them apart left the coupon rules and triggers untouched. |
 | An order pays at once; the coupon is made at the desk | The money is safe in `COUPON_FLOAT` while the order waits, and the desk scan only has to prove the buyer was there. |
 | The desk QR is shared by the queue and changes every 30 seconds | One code on a screen serves a line of people. Its short life, not single use, stops a photo being collected from elsewhere, and its own signing key keeps it apart from payment QRs. |
+| The desk screen asks for a new QR every 20 seconds, and the buyer's phone ignores any QR not starting `KLC1.` | Ten seconds of overlap means the code on screen is never one about to expire. A pass or payment QR in view of the camera is never sent as a collection. |
+| Collecting is a dialog over the Coupons page, opened from the waiting order | The buyer is standing at the desk; one press opens the camera for that order, and the result stays until Done, like the gate's result card. |
+| Closed and ended offers fold away on the desk | They pile up over a fest; the open ones are what DoSM works with. |
+| Seven phone tabs keep their words and shrink them slightly | "Schedule" and "Coupons" are clearer than further abbreviations, and at 0.62 rem they fit the 47 px a tab gets on a 375 px phone. |
 | Money in and out differ by sign and weight, not red and green | Red stays for errors, and the sign reads the same for colour-blind people and screen readers. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
@@ -455,7 +460,8 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 - **Logs on stdout only:** no shipping or retention; the hosting platform has to collect them.
 - **Lint covers `server/` only:** the client has no ESLint or Prettier yet.
 - **Older phases' layout:** the earlier phases keep their SQL in services rather than repositories.
-- **Camera on real phones:** the QR reader is tested by decoding a drawn QR, not yet with a phone camera at a real gate.
+- **Camera on real phones:** the QR reader is tested by decoding a drawn QR, not yet with a phone camera at a real gate or at the DoSM desk.
+- **No typed code at the DoSM desk:** collecting a coupon needs the buyer's camera. If it is refused or broken, the dialog says so and sends the buyer to the desk, but the desk has no way yet to hand over an order by code.
 - **Admins and new events:** admins can manage any event, but the New event page is only for clubs, so an admin can't create an event for a club from the web app.
 - **No lint setup:** ESLint and Prettier aren't configured yet.
 - **Shared test database:** the server tests run against the development database and leave test events and users behind. `npm run db:reset` cleans up.

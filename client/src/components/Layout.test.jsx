@@ -16,8 +16,9 @@ async function panelLinks() {
 
 describe('side panel', () => {
   it.each([
-    ['student', ['Events', 'My schedule', 'My QR', 'Wallet', 'Campus map', 'Profile']],
-    ['visitor', ['Events', 'My passes', 'Transactions', 'Campus map', 'Profile']],
+    ['student', ['Events', 'My schedule', 'My QR', 'Wallet', 'Coupons', 'Campus map', 'Profile']],
+    ['visitor', ['Events', 'My passes', 'Coupons', 'Transactions', 'Campus map', 'Profile']],
+    ['dosm', ['Coupon desk', 'Events', 'Profile']],
     ['club', ['My events', 'Room bookings', 'Gate check-in', 'Events', 'Profile']],
     ['vendor', ['Wallet', 'Events', 'Profile']],
     ['admin', ['Bookings', 'Manage events', 'Gate check-in', 'Users', 'Events', 'Profile']],

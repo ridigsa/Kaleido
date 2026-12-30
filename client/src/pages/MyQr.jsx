@@ -1,11 +1,12 @@
 // My QR: a one-time QR to pay a stall from the wallet, and the event passes.
 // Guests reach the same page as "My passes".
-import { useCallback, useEffect, useId, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useId, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
+import LiveQr, { withDeadline } from '../components/LiveQr.jsx';
 import { Card, PageHeader, StatCard } from '../components/Page.jsx';
 import PassDialog, { PassQr } from '../components/PassDialog.jsx';
 import { Empty, ErrorState, Loading } from '../components/States.jsx';
@@ -91,9 +92,7 @@ function PayCard() {
         method: 'POST',
         body: { kind: 'wallet_payment', amountPaise },
       }),
-    // The countdown runs from when the QR arrived, by this phone's clock, so a
-    // phone set to the wrong time still shows the right two minutes.
-    onSuccess: (data) => setQr({ ...data, deadline: Date.now() + data.ttlSeconds * 1000 }),
+    onSuccess: (data) => setQr(withDeadline(data)),
   });
 
   const value = Number(amount);
@@ -169,69 +168,15 @@ function PayCard() {
           </div>
         )}
       </form>
-      {qr && <PaymentQr key={qr.id} qr={qr} />}
+      {qr && (
+        <LiveQr
+          key={qr.id}
+          qr={qr}
+          alt={`Payment QR for ${rupees(qr.amountPaise)}`}
+          expiredText="This QR ran out before a stall scanned it. Nothing was paid."
+        />
+      )}
     </Card>
-  );
-}
-
-function useSecondsLeft(deadline) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [deadline]);
-  return Math.max(0, Math.ceil((deadline - now) / 1000));
-}
-
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-
-function PaymentQr({ qr }) {
-  const queryClient = useQueryClient();
-  const secondsLeft = useSecondsLeft(qr.deadline);
-  const timedOut = secondsLeft === 0;
-  // Asks every few seconds whether the stall has scanned it yet.
-  const status = useQuery({
-    queryKey: ['qr', qr.id],
-    queryFn: () => api(`/qr/${qr.id}`),
-    refetchInterval: (query) => ((query.state.data?.status ?? 'active') === 'active' ? 3000 : false),
-  });
-  const server = status.data?.status;
-  const state = server === 'used' ? 'used' : server === 'expired' || timedOut ? 'expired' : 'active';
-
-  // A last look when the time runs out, in case it was scanned in the final seconds.
-  const { refetch } = status;
-  useEffect(() => {
-    if (timedOut) refetch();
-  }, [timedOut, refetch]);
-
-  useEffect(() => {
-    if (state === 'used') queryClient.invalidateQueries({ queryKey: ['wallet'] });
-  }, [state, queryClient]);
-
-  return (
-    <div className={`pay-qr pay-qr-${state}`}>
-      <p className="pay-qr-head">
-        <span className="pay-qr-amount">{rupees(qr.amountPaise)}</span>
-        <span role="status" className={state === 'active' ? 'tag tag-ok' : 'tag'}>
-          {state === 'active' ? 'Active' : state === 'used' ? 'Used' : 'Expired'}
-        </span>
-      </p>
-      {state === 'active' && (
-        <>
-          <PassQr token={qr.payload} className="qr qr-large" alt={`Payment QR for ${rupees(qr.amountPaise)}`} />
-          <p className="muted" role="timer" aria-live="off">
-            Expires in {clock(secondsLeft)}
-          </p>
-        </>
-      )}
-      {state === 'used' && (
-        <p>
-          Paid {rupees(qr.amountPaise)}
-          {status.data.usedBy && ` to ${status.data.usedBy.name}`} at {formatTime(status.data.usedAt)}.
-        </p>
-      )}
-      {state === 'expired' && <p className="muted">This QR ran out before a stall scanned it. Nothing was paid.</p>}
-    </div>
   );
 }
 

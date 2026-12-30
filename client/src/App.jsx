@@ -5,6 +5,7 @@ import Allowed from './components/Allowed.jsx';
 import Layout from './components/Layout.jsx';
 import { Loading } from './components/States.jsx';
 import CampusMap from './pages/CampusMap.jsx';
+import Coupons from './pages/Coupons.jsx';
 import ChangePassword from './pages/ChangePassword.jsx';
 import EventPage from './pages/EventPage.jsx';
 import Events from './pages/Events.jsx';
@@ -16,6 +17,7 @@ import Schedule from './pages/Schedule.jsx';
 
 // Organiser pages load only when opened, so attendees' phones never download them.
 const Bookings = lazy(() => import('./pages/Bookings.jsx'));
+const Desk = lazy(() => import('./pages/Desk.jsx'));
 const Gate = lazy(() => import('./pages/Gate.jsx'));
 const ManageEvent = lazy(() => import('./pages/ManageEvent.jsx'));
 const MyEvents = lazy(() => import('./pages/MyEvents.jsx'));
@@ -52,6 +54,8 @@ export default function App() {
         <Route path="manage/:id" element={<Allowed permission="event:manage"><ManageEvent /></Allowed>} />
         <Route path="map" element={<CampusMap />} />
         <Route path="wallet" element={<Allowed permission="wallet:use"><Wallet /></Allowed>} />
+        <Route path="coupons" element={<Allowed permission="coupon:buy"><Coupons /></Allowed>} />
+        <Route path="desk" element={<Allowed permission="coupon:issue"><Desk /></Allowed>} />
         <Route path="gate" element={<Allowed permission="checkin:scan"><Gate /></Allowed>} />
         <Route path="bookings" element={<Allowed permission="booking:read"><Bookings /></Allowed>} />
         <Route path="bookings/new" element={<Allowed permission="booking:request"><RequestBooking /></Allowed>} />

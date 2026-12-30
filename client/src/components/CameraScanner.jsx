@@ -6,18 +6,27 @@ import jsQR from 'jsqr';
 const SCAN_EVERY_MS = 150;
 const MAX_WIDTH = 640;
 
-const MESSAGES = {
-  denied: 'The camera permission was refused. Allow it for this site in the browser, or type the code below.',
-  unavailable:
-    'No camera is available here. The camera needs a device with one, opened over HTTPS or on localhost. Type the code below instead.',
-};
+// `otherwise` is what to do without a camera: on the gate, type the pass code.
+const messages = (otherwise) => ({
+  denied: `The camera permission was refused. Allow it for this site in the browser, or ${otherwise}.`,
+  unavailable: `No camera is available here. The camera needs a device with one, opened over HTTPS or on localhost. ${
+    otherwise[0].toUpperCase() + otherwise.slice(1)
+  } instead.`,
+});
 
 /**
  * The back camera, read for QR codes. `onToken` gets each decoded text;
  * nothing is read while `paused` (a result is on screen). The camera is
- * released when this unmounts.
+ * released when this unmounts. `target` names what to point it at, and
+ * `otherwise` what to do when there is no camera.
  */
-export default function CameraScanner({ paused, onToken }) {
+export default function CameraScanner({
+  paused,
+  onToken,
+  target = 'a pass QR code',
+  otherwise = 'type the code below',
+  label = 'Camera view for scanning passes',
+}) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const pausedRef = useRef(paused);
@@ -79,16 +88,16 @@ export default function CameraScanner({ paused, onToken }) {
   if (state === 'denied' || state === 'unavailable') {
     return (
       <p className="warning small" role="status">
-        {MESSAGES[state]}
+        {messages(otherwise)[state]}
       </p>
     );
   }
   return (
     <div className="scanner">
-      <video ref={videoRef} className="scanner-video" muted playsInline aria-label="Camera view for scanning passes" />
+      <video ref={videoRef} className="scanner-video" muted playsInline aria-label={label} />
       <canvas ref={canvasRef} hidden />
       <p className="muted small" role="status">
-        {state === 'starting' ? 'Starting the camera…' : paused ? 'Paused while the result shows.' : 'Point the camera at a pass QR code.'}
+        {state === 'starting' ? 'Starting the camera…' : paused ? 'Paused while the result shows.' : `Point the camera at ${target}.`}
       </p>
     </div>
   );

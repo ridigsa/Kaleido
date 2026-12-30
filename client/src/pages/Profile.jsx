@@ -29,7 +29,13 @@ export default function Profile() {
           )}
           {user.orgName && (
             <div>
-              <dt>{user.orgType === 'department' ? 'Department' : user.role === 'club' ? 'Club' : 'Stall'}</dt>
+              <dt>
+                {user.orgType === 'department' || user.role === 'coupon_desk'
+                  ? 'Department'
+                  : user.role === 'club'
+                    ? 'Club'
+                    : 'Stall'}
+              </dt>
               <dd>{user.orgName}</dd>
             </div>
           )}

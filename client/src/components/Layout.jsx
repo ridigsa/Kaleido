@@ -17,6 +17,8 @@ const PAGES = {
   // A guest's passes live on the My QR page, as the page draft has it.
   passes: { to: '/qr', label: 'My passes', icon: 'ticket', permission: 'event:register' },
   myQr: { to: '/qr', label: 'My QR', icon: 'qr', permission: 'qr:create' },
+  coupons: { to: '/coupons', label: 'Coupons', icon: 'tag', permission: 'coupon:buy' },
+  desk: { to: '/desk', label: 'Coupon desk', short: 'Desk', icon: 'qr', permission: 'coupon:issue' },
   map: { to: '/map', label: 'Campus map', short: 'Map', icon: 'map' },
   wallet: { to: '/wallet', label: 'Wallet', icon: 'wallet', permission: 'wallet:use' },
   // Guests see the same page under the name the draft gave it; "Transactions"
@@ -33,11 +35,12 @@ const PAGES = {
 
 // The side panel for each kind of account, in the order it is shown.
 const PANELS = {
-  student: ['events', 'schedule', 'myQr', 'wallet', 'map', 'profile'],
-  visitor: ['events', 'passes', 'transactions', 'map', 'profile'],
+  student: ['events', 'schedule', 'myQr', 'wallet', 'coupons', 'map', 'profile'],
+  visitor: ['events', 'passes', 'coupons', 'transactions', 'map', 'profile'],
   club: ['myEvents', 'roomBookings', 'gate', 'events', 'profile'],
   vendor: ['wallet', 'events', 'profile'],
   admin: ['bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],
+  coupon_desk: ['desk', 'events', 'profile'],
 };
 const DEFAULT_PANEL = ['events', 'profile'];
 

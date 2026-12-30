@@ -68,6 +68,7 @@ export const users = {
   visitor: { id: 'u-visitor', email: 'visitor@kaleido.test', fullName: 'Demo Visitor', role: 'visitor', orgName: null, orgType: null, mustChangePassword: false },
   club: { id: 'u-club', email: 'club@kaleido.test', fullName: 'Dramatics Club Lead', role: 'club', orgName: 'Dramatics Club', orgType: 'club', studentId: null, facultyAdviser: 'Demo Faculty Adviser', mustChangePassword: false },
   vendor: { id: 'u-vendor', email: 'vendor@kaleido.test', fullName: 'Chai Corner Owner', role: 'vendor', orgName: 'Chai Corner Stall', orgType: null, studentId: null, facultyAdviser: null, mustChangePassword: false },
+  dosm: { id: 'u-dosm', email: 'dosm@kaleido.test', fullName: 'DoSM Coupon Desk', role: 'coupon_desk', orgName: 'Department of Sponsorship and Marketing', orgType: null, studentId: null, facultyAdviser: null, mustChangePassword: false },
   admin: { id: 'u-admin', email: 'admin@kaleido.test', fullName: 'Fest Admin', role: 'admin', orgName: null, orgType: null, mustChangePassword: false },
 };
 

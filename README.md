@@ -169,14 +169,15 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 
 ## Web app
 
-A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, and Log out moves to the Profile page.
+A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Map, Desk), and Log out moves to the Profile page. A student's seven tabs fit on a 375 px phone with slightly smaller words.
 
 | Account | Side panel |
 | --- | --- |
-| Student | Events, My schedule, My QR, Wallet, Campus map, Profile |
-| Visitor | Events, My passes, Transactions, Campus map, Profile |
+| Student | Events, My schedule, My QR, Wallet, Coupons, Campus map, Profile |
+| Visitor | Events, My passes, Coupons, Transactions, Campus map, Profile |
 | Club or department | My events, Room bookings, Gate check-in, Events, Profile |
 | Vendor | Wallet, Events, Profile |
+| Coupon desk (DoSM) | Coupon desk, Events, Profile |
 | Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
 
 The top bar shows today's date on the campus clock, a dark-mode switch and the signed-in person, which links to Profile. Dark mode follows the system setting until it is switched; the choice is kept in the browser. The look comes from five greens (`#0F2A1D`, `#375534`, `#6B9071`, `#AEC3B0`, `#E3EED4`) on an ombre background, set as colour tokens at the top of `client/src/styles.css`.
@@ -194,6 +195,8 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Request a room | `/bookings/new` | Clubs | Pick a time and headcount, see the free rooms, send a request |
 | My QR (visitors: My passes) | `/qr` | Students, visitors | Pay a stall: pick an amount (₹1 to ₹5,000), make a one-time QR and show it; it counts down its two minutes and turns to Used (with the stall's name) or Expired on its own, and the balance updates once a stall scans it. The next pass large, with its backup code, and every pass with its state; a pass opens full screen. Too little balance links to the wallet |
 | Wallet (visitors: Transactions) | `/wallet` | Students, visitors, vendors | Balance, money spent and number of top-ups (a stall sees money received instead). Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (merch, workshops, coupons) and the full history: filter by top-ups, payments or coupons, search by place, signed amounts, older lines on demand |
+| Coupons | `/coupons` | Students, visitors | Active coupons, used ones and what the active ones are worth. Orders waiting at the DoSM desk come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. Each active coupon shows its value, last day and code, and Show QR makes a one-time QR to spend it at a stall, which turns Used on its own. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Used and expired coupons are listed last. No refunds |
+| Coupon desk | `/desk` | DoSM | The desk QR, large, renewed every 20 seconds (each lasts 30) with a countdown; what was handed over in the last 12 hours with the buyer's first name, refreshed every 5 seconds; each offer with its waiting and collected counts, a button to close or reopen it, and a form for a new one (name, ₹10 to ₹2,000, order-by date and time on the campus clock). Closed and ended offers fold away under their own heading |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
 | Profile | `/profile` | Everyone | Name, email and club or department; change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
@@ -211,6 +214,15 @@ After `npm run seed`, three demo events exist. Open Mic Evening starts within th
 5. Open **My events**, then Open Mic Evening, to see the check-in in the footfall tables.
 
 The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
+
+### Try the coupon flow
+
+1. Sign in as the student (top up on **Wallet** if the balance is low), open **Coupons** and order the Snack coupon. It shows under "Waiting at the DoSM desk".
+2. On another screen, sign in as DoSM. **Coupon desk** shows the desk QR.
+3. On the student's phone, press **Collect** and point the camera at the desk QR. The coupon moves to Active coupons, and the desk lists the handover with the student's first name.
+4. Press **Show QR** on the coupon. A stall spends it through the QR payment API (see [QR payments](#qr-payments)).
+
+Collecting needs the phone's camera, on a secure page as above. There is no typed code at the desk yet: if the camera is refused, the dialog says so and asks the buyer to get help at the desk.
 
 ## API (so far)
 

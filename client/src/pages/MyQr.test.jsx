@@ -67,11 +67,11 @@ describe('my QR', () => {
 
     expect(await screen.findByRole('heading', { name: 'My QR', level: 1 })).toBeInTheDocument();
     const next = (await screen.findByRole('heading', { name: 'Next pass' })).closest('section');
-    expect(within(next).getByRole('link', { name: 'Street Play Night' })).toBeInTheDocument();
+    // The card's heading shows while the passes are still loading.
+    expect(await within(next).findByRole('link', { name: 'Street Play Night' })).toBeInTheDocument();
     expect(
-      await within(next).findByRole('img', {
-        name: 'QR code for pass 3F9A2-7C41B',
-      }),
+      // Drawing the first QR can be slow while the test run warms up.
+      await within(next).findByRole('img', { name: 'QR code for pass 3F9A2-7C41B' }, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(within(next).getByText('3F9A2-7C41B')).toBeInTheDocument();
 

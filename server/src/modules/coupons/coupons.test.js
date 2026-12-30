@@ -20,7 +20,15 @@ before(async () => {
   desk = await createUser('coupon_desk', 'Coupon Test Desk', 'Coupon Test DoSM');
 });
 
-after(() => closeApi());
+// Offers are shared by everyone, so the test ones are closed afterwards
+// rather than left in the demo's list.
+after(async () => {
+  await pool.query(
+    `UPDATE coupon_offers SET is_open = false
+      WHERE is_open AND created_by IN (SELECT id FROM users WHERE email LIKE '%@race.kaleido.test')`,
+  );
+  await closeApi();
+});
 
 const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
 
