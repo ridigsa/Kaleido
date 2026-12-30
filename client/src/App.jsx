@@ -4,12 +4,13 @@ import { useAuth } from './auth.jsx';
 import Allowed from './components/Allowed.jsx';
 import Layout from './components/Layout.jsx';
 import { Loading } from './components/States.jsx';
-import Account from './pages/Account.jsx';
+import CampusMap from './pages/CampusMap.jsx';
 import ChangePassword from './pages/ChangePassword.jsx';
 import EventPage from './pages/EventPage.jsx';
 import Events from './pages/Events.jsx';
 import Login from './pages/Login.jsx';
 import NotFound from './pages/NotFound.jsx';
+import Profile from './pages/Profile.jsx';
 import Schedule from './pages/Schedule.jsx';
 
 // Organiser pages load only when opened, so attendees' phones never download them.
@@ -19,6 +20,7 @@ const ManageEvent = lazy(() => import('./pages/ManageEvent.jsx'));
 const MyEvents = lazy(() => import('./pages/MyEvents.jsx'));
 const NewEvent = lazy(() => import('./pages/NewEvent.jsx'));
 const RequestBooking = lazy(() => import('./pages/RequestBooking.jsx'));
+const Users = lazy(() => import('./pages/Users.jsx'));
 
 export default function App() {
   const { status, user } = useAuth();
@@ -45,10 +47,13 @@ export default function App() {
         <Route path="manage" element={<Allowed permission="event:manage"><MyEvents /></Allowed>} />
         <Route path="manage/new" element={<Allowed permission="booking:request"><NewEvent /></Allowed>} />
         <Route path="manage/:id" element={<Allowed permission="event:manage"><ManageEvent /></Allowed>} />
+        <Route path="map" element={<CampusMap />} />
         <Route path="gate" element={<Allowed permission="checkin:scan"><Gate /></Allowed>} />
         <Route path="bookings" element={<Allowed permission="booking:read"><Bookings /></Allowed>} />
         <Route path="bookings/new" element={<Allowed permission="booking:request"><RequestBooking /></Allowed>} />
-        <Route path="account" element={<Account />} />
+        <Route path="users" element={<Allowed permission="user:manage"><Users /></Allowed>} />
+        <Route path="profile" element={<Profile />} />
+        <Route path="account" element={<Navigate to="/profile" replace />} />
         <Route path="account/password" element={<ChangePassword />} />
         <Route path="*" element={<NotFound />} />
       </Route>

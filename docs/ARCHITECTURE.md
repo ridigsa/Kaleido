@@ -423,6 +423,12 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Fixed `+05:30` offset instead of a time zone library | India has no daylight saving, so the offset never changes. One less dependency. |
 | Footfall as table rows with bars | The exact numbers stay readable without hover, colour or a chart library. |
 | Organiser pages loaded on first use | Attendees, the largest group, download less. |
+| Colour tokens by role (card, text, strong…), and dark mode swaps their values | Pages never name a palette colour, so one set of rules serves both themes. Dark mode swaps cream with forest and mist with moss, and every text pair keeps at least 4.5:1. |
+| Text goes on cards or at the top of the page, never on the low end of the ombre | The bottom of the gradient is too dark (light theme) or too light (dark theme) for text. The map credits sit inside their cards for that reason. |
+| Red only for errors and danger; warnings use a strong edge on a soft green | The five greens are the whole palette, and red keeps one meaning. |
+| Side panel per kind of account, still filtered by permission | The order and names fit each role (a visitor's schedule is "My passes"), and a page can't show to a role the server would refuse. |
+| DM Sans bundled from npm, not loaded from a font service | The default Content Security Policy allows only fonts from the app itself, and no request leaves the campus network for it. |
+| Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
 ## Known limits
 

@@ -91,7 +91,7 @@ describe('first sign-in password change', () => {
       'GET /api/admin/users': () =>
         apiError(403, 'password_change_required', 'Choose a new password before continuing.'),
     });
-    renderApp('/account');
+    renderApp('/users');
 
     expect(await screen.findByRole('heading', { name: 'Choose your own password' })).toBeInTheDocument();
   });

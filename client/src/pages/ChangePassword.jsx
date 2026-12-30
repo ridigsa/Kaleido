@@ -112,7 +112,7 @@ export default function ChangePassword({ required = false }) {
             Sign out
           </button>
         ) : (
-          <Link to="/account">Back to account</Link>
+          <Link to="/profile">Back to profile</Link>
         )}
       </div>
     </form>

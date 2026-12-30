@@ -134,8 +134,12 @@ client/
   src/query-client.js     TanStack Query cache: retries only network and server errors
   src/auth.jsx            Auth context: sign in, sign out, current user, permissions
   src/format.js           Rupees, and dates and times on the campus clock (IST)
-  src/components/         Layout, loading/empty/error states, form fields, poster,
+  src/theme.js            Light or dark: the system setting until switched, kept in the browser
+  src/styles.css          Colour tokens for both themes, then the styles for every screen
+  src/components/         Layout (side panel, top bar), page header, cards and stat cards,
+                          icons, loading/empty/error states, form fields, poster,
                           event and slot fields, footfall tables, camera scanner
+  public/maps/            The two campus maps, as JPEGs made from the Journalism Club PDFs
   src/pages/              One file per screen (see "Web app" below), tests beside them
   src/test/               Fake API, fixtures and test setup
 ```
@@ -163,7 +167,17 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 
 ## Web app
 
-The menu shows only the pages the signed-in role may use. The server checks every request again, so the menu is a convenience, not the guard.
+A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, and Log out moves to the Profile page.
+
+| Account | Side panel |
+| --- | --- |
+| Student | Events, My schedule, Campus map, Profile |
+| Visitor | Events, My passes, Campus map, Profile |
+| Club or department | My events, Room bookings, Gate check-in, Events, Profile |
+| Vendor | Events, Profile |
+| Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
+
+The top bar shows today's date on the campus clock, a dark-mode switch and the signed-in person, which links to Profile. Dark mode follows the system setting until it is switched; the choice is kept in the browser. The look comes from five greens (`#0F2A1D`, `#375534`, `#6B9071`, `#AEC3B0`, `#E3EED4`) on an ombre background, set as colour tokens at the top of `client/src/styles.css`.
 
 | Page | Path | Who | What it does |
 | --- | --- | --- | --- |
@@ -176,7 +190,9 @@ The menu shows only the pages the signed-in role may use. The server checks ever
 | Gate | `/gate` | Clubs, admins | Check people in by camera or typed code; look up a pass to cancel it or issue a new QR |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests; admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick a time and headcount, see the free rooms, send a request |
-| Account | `/account` | Everyone | Who is signed in, what the role can do, a link to change the password; admins also see the user list |
+| Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
+| Profile | `/profile` | Everyone | Name, email and club or department; change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
+| Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
 
 Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
 

@@ -12,7 +12,6 @@ export function roleLabel(user) {
   return ROLE_LABELS[user.role] ?? user.role;
 }
 
-export const roleClass = (user) => `role-${user.role}`;
 
 // One-click sign-in buttons on the login page. Shown in development, or in a
 // build made with VITE_DEMO_LOGINS=true for the live demo. These match the

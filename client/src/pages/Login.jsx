@@ -64,7 +64,7 @@ export default function Login() {
                 <button
                   key={account.email}
                   type="button"
-                  className={`chip role-${account.role}`}
+                  className="chip"
                   disabled={isSubmitting}
                   onClick={() => signIn({ email: account.email, password: DEMO_PASSWORD })}
                 >
