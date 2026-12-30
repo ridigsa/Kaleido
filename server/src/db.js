@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { config } from './config.js';
+import { logger } from './lib/logger.js';
+import { log } from './lib/request-context.js';
 
 // bigint columns (paise, identity ids) come back as JS numbers instead of
 // strings. 2^53 paise is far beyond anything a fest will hold.
@@ -12,11 +14,20 @@ export const pool = new pg.Pool({
 });
 
 pool.on('error', (err) => {
-  console.error('Postgres pool error on an idle client:', err.message);
+  logger.error({ err }, 'Postgres pool error on an idle client');
 });
 
 export function query(text, params) {
   return pool.query(text, params);
+}
+
+/** Resolves once the database answers a trivial query; rejects if that takes longer than timeoutMs. */
+export function pingDatabase(timeoutMs) {
+  let timer;
+  const tooSlow = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`The database did not answer within ${timeoutMs} ms`)), timeoutMs);
+  });
+  return Promise.race([pool.query('SELECT 1'), tooSlow]).finally(() => clearTimeout(timer));
 }
 
 // Postgres aborts a transaction with one of these when another transaction
@@ -46,7 +57,9 @@ export async function withTransaction(fn) {
       return await runInTransaction(fn);
     } catch (err) {
       if (!RETRYABLE_CODES.has(err.code) || retry >= TRANSACTION_RETRY.maxRetries) throw err;
-      await sleep(retryDelayMs(retry));
+      const delayMs = retryDelayMs(retry);
+      log().warn({ code: err.code, retry: retry + 1, delayMs: Math.round(delayMs) }, 'transaction aborted, retrying');
+      await sleep(delayMs);
     }
   }
 }

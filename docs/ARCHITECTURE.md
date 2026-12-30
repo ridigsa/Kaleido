@@ -19,24 +19,32 @@ flowchart LR
   end
 
   subgraph API["Express API (Node.js)"]
+    ID["Request id + request log<br/>(AsyncLocalStorage)"]
     MW["helmet, CORS, JSON body limit,<br/>authenticate, requirePermission"]
     R[Routes]
     C[Controllers: validate input with zod, shape output]
-    SV[Services: rules, ownership, transactions]
+    SV["Services: rules, ownership,<br/>transactions (retried on 40001/40P01)"]
     RP[Repositories: SQL only]
-    E[Error middleware]
+    E["Error middleware:<br/>translate, log once, add requestId"]
+    H["/health, /ready"]
   end
 
   DB[("PostgreSQL 17<br/>constraints, triggers,<br/>exclusion constraints")]
+  LOG[["JSON log lines on stdout (pino)"]]
+  LB[Load balancer or orchestrator]
 
   S & O & V & A & G --> UI
-  UI -- "HTTPS + JWT" --> MW --> R --> C --> SV --> RP --> DB
+  UI -- "HTTPS + JWT" --> ID --> MW --> R --> C --> SV --> RP --> DB
   SV -. "throws AppError" .-> E
   DB -. "constraint errors" .-> E
+  ID -. "one line per request" .-> LOG
+  E -. "one line per error" .-> LOG
+  LB -- "probes, SIGTERM" --> H
+  H -. "SELECT 1" .-> DB
 ```
 
 - **Client:** React, served by Vite in development. It talks to the API only.
-- **API:** one Express process. Each request goes through security headers, CORS, a body size limit, sign-in and a permission check before it reaches a route.
+- **API:** one Express process. Each request first gets an id and a logger bound to it, then goes through security headers, CORS, a body size limit, sign-in and a permission check before it reaches a route.
 - **Database:** PostgreSQL holds every rule whose failure would cost money, a seat or a room. The API is built so that a bug in it can't break those rules, because the database refuses the write.
 
 ### Layers
@@ -55,11 +63,12 @@ The older phases (wallet, QR payments, rooms, bookings) keep routes and services
 
 ### A request, start to finish
 
+0. `requestId` gives the request an id (kept from `X-Request-Id` if it is short and plain, otherwise a new UUID), returns it in the response header, and runs the rest of the request inside an `AsyncLocalStorage` context that holds the id and a logger bound to it. `logRequests` writes one line when the response ends.
 1. `authenticate` checks the JWT signature, then reads the user from the database. The role, `is_active`, `token_version` and `must_change_password` come from the database, never from the token, so a role change, a sign-out-everywhere or a deactivation takes effect on the next request.
 2. `requirePermission('event:manage')` checks the role against the table in `server/src/auth/permissions.js`.
 3. The controller parses the input with zod. Bad input gets `400 validation_failed`, with the field paths.
-4. The service checks ownership (for example, a club may only edit its own events), opens a transaction, calls the repository and writes an audit row in the same transaction.
-5. Errors become `{ error: { code, message, details? } }`. Database constraint errors are translated in one place, `server/src/middleware/error.js`. Stack traces are never sent.
+4. The service checks ownership (for example, a club may only edit its own events), opens a transaction, calls the repository and writes an audit row in the same transaction. If Postgres aborts the transaction with a serialization failure or a deadlock, `withTransaction` runs it again.
+5. Errors become `{ error: { code, message, details?, requestId } }`. Database constraint errors are translated in one place, `server/src/middleware/error.js`, which also logs each error, once, with the original error as its `cause`. Stack traces are never sent.
 
 ## The data
 
@@ -259,6 +268,50 @@ Footfall for a slot is the pass holders who checked in plus everyone registered 
 
 For each slot, organisers see registered/capacity and a warning once `registered × 100 ≥ capacity × 95`, for example "Slot 2 is 57/60 full. Consider booking a bigger room." The comparison is done in whole numbers to avoid rounding. Attendees only see whether a slot is full.
 
+## Running it: ids, logs, retries, probes and shutdown
+
+```mermaid
+sequenceDiagram
+  participant Client
+  participant ID as requestId + logRequests
+  participant Route as Route / service
+  participant Tx as withTransaction
+  participant DB as PostgreSQL
+  participant Err as Error middleware
+  participant Log as Log (stdout)
+
+  Client->>ID: request (maybe X-Request-Id)
+  ID->>Route: next(), inside the request context
+  Route->>Tx: run the transaction
+  Tx->>DB: BEGIN ... COMMIT
+  DB-->>Tx: 40001 serialization failure
+  Tx->>Log: warn "transaction aborted, retrying" (with requestId)
+  Tx->>DB: BEGIN ... COMMIT again, after 10-20 ms
+  DB-->>Tx: 23505 unique violation
+  Tx-->>Route: throws
+  Route-->>Err: the error
+  Err->>Log: warn "request refused" with code and cause (once)
+  Err-->>Client: 409 { error: { code, message, requestId } } + X-Request-Id
+  ID->>Log: info "request completed" (route, status, durationMs)
+```
+
+**Request context.** `AsyncLocalStorage` carries `{ requestId, log }` across every `await` of a request. `log()` in `server/src/lib/request-context.js` returns the request's logger anywhere in the code, so a retry warning from `withTransaction` carries the same `requestId` as the request line, without `req` being passed down.
+
+**What is logged.** The request line has a fixed set of fields (`requestId`, `userId`, `role`, `method`, `route`, `status`, `durationMs`). No body, header or URL is logged. The route is the matched pattern, because URLs carry ids and, for `/api/passes/lookup?code=`, a pass code. Express resets `req.baseUrl` when an error leaves a router, so each router is mounted behind `rememberMountPath`, which keeps the prefix for failed requests. pino also blanks `password`, `token`, `payload` and `authorization` keys as a second guard.
+
+**Errors, logged once.** Services and routes throw; only the error middleware logs. A refusal (4xx) is a `warn` line with the code, the reason and a short cause (the Postgres code and constraint). A failure (5xx) is an `error` line with the stack and the whole `cause` chain. A JSON body that won't parse is logged without the parser's message, because that message quotes the start of the body.
+
+**Retries.** `withTransaction` treats `40001` and `40P01` as "another transaction got in the way". It rolls back, waits a random 10-20 ms (then 20-40, then 40-80), and runs the whole callback again on a fresh connection, at most 3 times. After that the error reaches the client as `503 try_again`. A connection whose `ROLLBACK` fails is closed instead of being returned to the pool.
+
+**Probes.** `/health` answers without the database: a database outage should take the instance out of rotation, not get a working process restarted. `/ready` runs `SELECT 1` with a 2 second limit and says `503 not_ready` otherwise. Both log at `debug`, so probes every few seconds don't bury real traffic.
+
+**Shutdown.** On `SIGTERM` (or `SIGINT`), `server/src/lib/shutdown.js`:
+1. stops accepting connections and closes idle keep-alive ones, sweeping again every 100 ms as running requests finish, so an idle connection doesn't hold the stop for its keep-alive timeout;
+2. waits for the requests in flight to send their responses;
+3. closes the database pool, so no request loses its connection halfway through a transaction.
+
+After 10 seconds it closes the remaining connections and the process exits with code 1. A second signal while draining changes nothing.
+
 ## Decisions and why
 
 | Decision | Why |
@@ -277,11 +330,23 @@ For each slot, organisers see registered/capacity and a warning once `registered
 | First sign-in must change the password (`must_change_password`) | Visitors get their first password from another student body. It is checked on every request in `authenticate`, so an old token can't skip it. |
 | Posters stored in their own table, checked by magic bytes, at most 1 MB | Event rows stay small for lists. A renamed file can't be served as an image. No file storage service or upload library is needed. |
 | Numbered, checksummed migrations | Every database has the same history, and an edited migration is refused. |
+| Retry the whole transaction on `40001` and `40P01`, 3 times, with a random wait | These errors mean another transaction got in the way, and the same work usually succeeds a moment later. The random wait stops two losers retrying in step. The cap keeps a request that keeps losing to about 140 ms of waiting. Every transaction callback does only database work, so running it again is safe. |
+| `503 try_again` when the retries run out | The request was fine; the server was busy. 503 tells the client to try again, where 500 would look like a bug. |
+| Request id from `AsyncLocalStorage`, not passed as a parameter | Every log line of a request carries its id, including lines from deep in a service, without threading `req` through every function. |
+| An incoming `X-Request-Id` is kept only if it is 1 to 128 of `A-Za-z0-9._:-` | A proxy's id can follow the request across systems, but a client can't put line breaks or markup into the logs. |
+| pino, JSON lines on stdout | Machine-readable, cheap, and the platform collects stdout. No log files to rotate. |
+| Log a fixed set of fields, and the route pattern instead of the URL | Secrets travel in bodies, headers and query strings; none of those is logged, so none can leak. Redaction is a second guard, not the plan. |
+| Log each error once, in the error middleware, with its `cause` | One failure is one line, so counts are honest and nothing is logged twice by a catch-log-rethrow. The cause keeps the Postgres code and constraint behind a translated error. |
+| `/health` doesn't touch the database, `/ready` does | Liveness restarts a stuck process; readiness takes an instance out of rotation. A database outage should do the second, not the first. |
+| Shutdown: stop accepting, drain, then close the pool, within 10 s | Requests already running finish with their database connections intact. The cap means a stuck request can't keep the process alive forever. |
+| ESLint and Prettier on `server/`, `no-console` in `src/` | One style, checked by `npm run lint`. `no-console` keeps every API log line structured and tagged with its request id. |
 
 ## Known limits
 
 - **Overnight slots:** a slot running past midnight spans two campus days, so one pass could check in once on each.
 - **No registration cancelling:** attendees can't cancel a registration yet, and `registrations` is append-only.
-- **No retries:** `withTransaction` doesn't yet retry serialization failures or deadlocks. No deadlock has been seen in the race tests.
-- **No request IDs or structured logs:** these aren't in place yet.
+- **Retries replay the callback:** a future transaction that sends a message or calls another service inside `withTransaction` would do it once per attempt. Such work belongs after the transaction commits.
+- **4xx at `warn`:** a burst of refused requests (wrong passwords during an attack) is one line each. The rate limits cap how many.
+- **Logs on stdout only:** no shipping or retention; the hosting platform has to collect them.
+- **Lint covers `server/` only:** the client has no ESLint or Prettier yet.
 - **Older phases' layout:** the earlier phases keep their SQL in services rather than repositories.

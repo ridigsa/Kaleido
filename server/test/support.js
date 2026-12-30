@@ -8,8 +8,13 @@ import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/auth/passwords.js';
 import { signAccessToken } from '../src/auth/tokens.js';
 import { pool } from '../src/db.js';
+import { logger } from '../src/lib/logger.js';
 
 export { pool };
+
+// The API logs a line per request; across hundreds of test requests that
+// would bury the test report. Set LOG_LEVEL to see the logs.
+if (!process.env.LOG_LEVEL) logger.level = 'silent';
 
 /** The tests write accounts, payments and bookings, so never against production. */
 export function refuseProduction(name) {
@@ -20,16 +25,18 @@ export function refuseProduction(name) {
 }
 
 /**
- * Starts createApp() on 127.0.0.1 with a free port. Returns api(path, options)
- * for real HTTP calls ({ status, body, headers } back) and close() to stop
- * the server and the database pool. `body` is sent as JSON; `raw` is a
+ * Starts createApp() on 127.0.0.1 with a free port, with `options.logger` if
+ * given. Returns api(path, options) for real HTTP calls ({ status, body,
+ * headers } back), the server's `origin` for paths outside /api, and close()
+ * to stop the server and the database pool. `body` is sent as JSON; `raw` is a
  * Buffer sent as it is, with the Content-Type given in `headers`. JSON
  * responses come back parsed, anything else as a Buffer.
  */
-export async function startApi() {
-  const server = createApp().listen(0, '127.0.0.1');
+export async function startApi({ logger: appLogger } = {}) {
+  const server = createApp({ logger: appLogger }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const baseUrl = `${origin}/api`;
 
   async function api(path, { token, body, raw, method = body || raw ? 'POST' : 'GET', headers = {} } = {}) {
     const res = await fetch(baseUrl + path, {
@@ -56,7 +63,7 @@ export async function startApi() {
     await pool.end();
   }
 
-  return { api, close };
+  return { api, origin, close };
 }
 
 // One hash for every test account. Nobody knows the password: tests sign

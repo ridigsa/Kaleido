@@ -102,19 +102,25 @@ server/
   test/race.test.js       Concurrency test: parallel redeems, debits and approvals
   test/booking-overlap.test.js  Two admins approving overlapping bookings at once
   test/migrate.test.js    Migration runner: order, checksums, rollback, locking
+  test/transaction-retry.test.js  withTransaction retries 40001 and 40P01
+  test/request-logging.test.js    Request ids, the request and error logs, no secrets in them
+  test/health-and-shutdown.test.js  /health, /ready and the graceful shutdown
   test/support.js         Shared test setup: in-process API, test users and rooms
   src/
-    index.js              Starts the HTTP server
+    index.js              Starts the HTTP server; drains and closes it on SIGTERM
     app.js                Express app: middleware and routes
     config.js             Reads and checks environment variables
-    db.js                 Postgres pool and withTransaction helper
+    db.js                 Postgres pool, withTransaction (with retries), database ping
     auth/                 Password hashing, JWT, role/permission matrix
-    middleware/           authenticate, requireRole, requirePermission, errors
-    routes/               auth (login, me, logout-all), admin, wallet (top-up), qr, rooms, bookings
+    middleware/           Request id, request log, authenticate, requireRole, requirePermission, errors
+    routes/               health (/health, /ready), auth (login, me, logout-all), admin, wallet (top-up), qr, rooms, bookings
     services/             Business logic that spans tables (top-up, QR payments, rooms, bookings)
     lib/ledger.js         Posts ledger legs in deadlock-safe order
     lib/qr.js             Signs and checks the text inside payment QRs
     lib/validation.js     Shared input rules (date-times must carry a time zone)
+    lib/logger.js         JSON logger (pino) with secret keys redacted
+    lib/request-context.js  The current request's id and logger (AsyncLocalStorage)
+    lib/shutdown.js       Graceful shutdown: stop accepting, drain, close the pool
     modules/events/       Events, slots, registrations, passes, check-ins, footfall:
                           routes -> controller -> service -> repository, with its tests
 client/
@@ -146,11 +152,13 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 
 ## API (so far)
 
-All responses are JSON. Errors look like `{ "error": { "code": "...", "message": "..." } }`.
+All responses are JSON. Errors look like `{ "error": { "code": "...", "message": "...", "requestId": "..." } }`, with `details` added for invalid input. Every response carries an `X-Request-Id` header with the same id (see "Request ids, logs and shutdown").
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/health` | anyone | API and database are up |
+| `GET` | `/health` | anyone | Liveness: the process is up. Never touches the database |
+| `GET` | `/ready` | anyone | Readiness: `200 { status: "ready" }` if the database answers within 2 s, else `503 not_ready` |
+| `GET` | `/api/health` | anyone | API and database are up (kept for existing callers) |
 | `POST` | `/api/auth/login` | anyone | `{ email, password }` → `{ token, user, permissions }` |
 | `GET` | `/api/auth/me` | signed in | Current user (including `mustChangePassword`) and their permissions |
 | `POST` | `/api/auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ token, user, permissions }`. Signs out every other device |
@@ -461,6 +469,19 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - An account with `must_change_password` on (every new visitor) gets `403 password_change_required` from every route except `/me`, `/change-password` and `/logout-all`. The flag is checked on each request against the database, so it can't be skipped by keeping an old token.
 - `POST /api/auth/change-password` needs the current password. The new one must be at least 10 characters and different from the current one. A successful change clears the flag and bumps `token_version`, so every token issued before it stops working, and the response carries a fresh token for this device. Wrong current passwords are rate-limited per account (5 per 15 minutes).
 - Sign-ins, failed sign-ins, session revocations and password changes (successful or not) are written to an append-only `audit_log`, which later phases extend to bookings, payments and check-ins.
+
+## Request ids, logs and shutdown
+
+**Request ids.** Each request gets an id, sent back in the `X-Request-Id` header and in every error body as `requestId`. An id sent by a proxy or the client is kept if it is 1 to 128 letters, digits or `._:-`; anything else is replaced with a new UUID. The id travels with the request through `AsyncLocalStorage`, so every log line written while handling it carries it, even from deep inside a service. When someone reports an error, their `requestId` finds every line about it.
+
+**Logs.** The API writes one JSON object per line to stdout ([pino](https://getpino.io)). Set the level with `LOG_LEVEL` in `server/.env` (`info` by default; `debug` also shows `/health` and `/ready` probes). For readable output in development, pipe through `npx pino-pretty`. The tests stay quiet unless `LOG_LEVEL` is set.
+- One line per request, when it ends: `requestId`, `userId`, `role`, `method`, `route`, `status`, `durationMs`. The route is the pattern (`/api/bookings/:id/approve`), never the URL.
+- One line per error, written by the error middleware and nowhere else: `warn` with the `code` and the rule behind it for a refusal (4xx), `error` with the stack and the full `cause` chain for a failure (5xx).
+- Never logged: passwords, tokens, QR payloads, pass codes. No request body, header or URL is logged at all, and `password`, `token`, `payload` and `authorization` keys are blanked if they ever appear in a logged object.
+
+**Transactions that collide.** When Postgres aborts a transaction with a serialization failure (`40001`) or a deadlock (`40P01`), `withTransaction` runs the whole transaction again after a short random wait, up to 3 times. If it still fails, the client gets `503 try_again`.
+
+**Shutdown.** On `SIGTERM` or `SIGINT` the API stops accepting connections, lets the requests already running finish, then closes the database pool. If that takes more than 10 seconds, the remaining connections are closed and the process exits with code 1.
 
 ## Changing the database
 

@@ -41,10 +41,12 @@ const loginLimiter = rateLimit({
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? '')}|${String(req.body?.email ?? '').toLowerCase()}`,
-  handler: (req, res) => {
-    res.status(429).json({
-      error: { code: 'too_many_attempts', message: 'Too many failed sign-in attempts. Try again in a few minutes.' },
-    });
+  handler: (req, res, next) => {
+    next(
+      new HttpError(429, 'Too many failed sign-in attempts. Try again in a few minutes.', {
+        code: 'too_many_attempts',
+      }),
+    );
   },
 });
 
@@ -57,10 +59,8 @@ const passwordChangeLimiter = rateLimit({
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   keyGenerator: (req) => `password-change|${req.user.id}`,
-  handler: (req, res) => {
-    res.status(429).json({
-      error: { code: 'too_many_attempts', message: 'Too many wrong passwords. Try again in a few minutes.' },
-    });
+  handler: (req, res, next) => {
+    next(new HttpError(429, 'Too many wrong passwords. Try again in a few minutes.', { code: 'too_many_attempts' }));
   },
 });
 

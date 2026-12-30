@@ -16,6 +16,13 @@ export default [
       'no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },
+  {
+    // The API writes through the structured logger, so every line is JSON
+    // with a request id. Scripts and tests print for people and may use console.
+    files: ['src/**/*.js'],
+    ignores: ['src/**/*.test.js'],
+    rules: { 'no-console': 'error' },
+  },
   // Last, so formatting is left to Prettier.
   prettier,
 ];

@@ -34,40 +34,72 @@ const PG_ERRORS = {
   '40P01': [503, 'try_again', 'The server was busy with a conflicting change. Try again.'],
 };
 
-function send(res, status, code, message, details) {
-  res.status(status).json({ error: { code, message, ...(details ? { details } : {}) } });
+function send(req, res, status, code, message, details) {
+  res.status(status).json({ error: { code, message, ...(details ? { details } : {}), requestId: req.id } });
 }
 
 export function notFound(req, res) {
-  send(res, 404, 'not_found', `No route for ${req.method} ${req.originalUrl}`);
+  send(req, res, 404, 'not_found', `No route for ${req.method} ${req.originalUrl}`);
 }
 
+/**
+ * The one place an error becomes a response, and the one place it is logged.
+ * Code elsewhere throws and lets the error reach here; it never logs and
+ * rethrows, so each failure shows up in the log exactly once.
+ */
 export function errorHandler(err, req, res, _next) {
-  if (err instanceof HttpError) {
-    return send(res, err.status, err.code ?? 'error', err.message, err.details);
-  }
+  const error = toHttpError(err);
+  logError(req, error);
+  send(req, res, error.status, error.code ?? 'error', error.message, error.details);
+}
+
+/** Turns whatever was thrown into an HttpError, keeping the original as its cause. */
+function toHttpError(err) {
+  if (err instanceof HttpError) return err;
 
   if (err.constraint && CONSTRAINT_ERRORS[err.constraint]) {
     const [status, code, message] = CONSTRAINT_ERRORS[err.constraint];
-    return send(res, status, code, message ?? err.message);
+    return new HttpError(status, message ?? err.message, { code, cause: err });
   }
 
   // 23001 is raised by our own triggers (append-only tables, terminal
   // coupon states). Their messages are written for people, so pass them on.
   if (err.code === '23001') {
-    return send(res, 409, 'not_allowed', err.message);
+    return new HttpError(409, err.message, { code: 'not_allowed', cause: err });
   }
 
   if (err.code && PG_ERRORS[err.code]) {
     const [status, code, message] = PG_ERRORS[err.code];
-    return send(res, status, code, message);
+    return new HttpError(status, message, { code, cause: err });
   }
 
   // Errors from body parsing (bad JSON, payload too large) carry a 4xx status.
+  // Their type and message are all they hold, so they are not kept as a cause.
   if (err.status >= 400 && err.status < 500) {
-    return send(res, err.status, err.type ?? 'bad_request', err.expose ? err.message : 'Bad request');
+    return new HttpError(err.status, err.expose ? err.message : 'Bad request', { code: err.type ?? 'bad_request' });
   }
 
-  console.error(`[${req.method} ${req.originalUrl}]`, err);
-  return send(res, 500, 'internal', 'Something went wrong on our side');
+  return new HttpError(500, 'Something went wrong on our side', { code: 'internal', cause: err });
+}
+
+function logError(req, error) {
+  const who = { userId: req.user?.id, role: req.user?.role };
+  if (error.status >= 500) {
+    req.log.error({ ...who, status: error.status, err: error }, 'request failed');
+    return;
+  }
+  // A refusal the client can act on: the code says why, and a stack trace
+  // would add nothing. The cause still says which rule refused it. A JSON
+  // parse error quotes the start of the body, which may be a password, so
+  // its message stays out of the log.
+  const reason = error.code === 'entity.parse.failed' ? undefined : error.message;
+  req.log.warn(
+    { ...who, status: error.status, code: error.code, reason, cause: briefly(error.cause) },
+    'request refused',
+  );
+}
+
+function briefly(cause) {
+  if (!cause) return undefined;
+  return { code: cause.code, constraint: cause.constraint, message: cause.message };
 }

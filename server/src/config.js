@@ -17,6 +17,7 @@ export const config = Object.freeze({
   pgPoolMax: Number(env.PG_POOL_MAX ?? 20),
   clientOrigin: env.CLIENT_ORIGIN ?? 'http://localhost:5173',
   trustProxy: Number(env.TRUST_PROXY ?? 0),
+  logLevel: env.LOG_LEVEL ?? 'info',
   jwt: Object.freeze({
     secret: required('JWT_SECRET'),
     expiresIn: env.JWT_EXPIRES_IN ?? '8h',
@@ -30,6 +31,11 @@ export const config = Object.freeze({
     ttlSeconds: Number(env.QR_TTL_SECONDS ?? 120),
   }),
 });
+
+const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
+if (!LOG_LEVELS.includes(config.logLevel)) {
+  throw new Error(`LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}.`);
+}
 
 if (config.jwt.secret.length < 32) {
   throw new Error('JWT_SECRET must be at least 32 characters long.');

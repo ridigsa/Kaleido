@@ -2,6 +2,7 @@
 
 import express, { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
+import { HttpError } from '../../lib/errors.js';
 import { authenticate, requirePermission } from '../../middleware/auth.js';
 import * as controller from './controller.js';
 import { POSTER_MAX_BYTES, POSTER_TYPES } from './poster.js';
@@ -15,7 +16,7 @@ function perAccountLimit(name, limit, message) {
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     keyGenerator: (req) => `${name}|${req.user.id}`,
-    handler: (req, res) => res.status(429).json({ error: { code: 'too_many_requests', message } }),
+    handler: (req, res, next) => next(new HttpError(429, message, { code: 'too_many_requests' })),
   });
 }
 

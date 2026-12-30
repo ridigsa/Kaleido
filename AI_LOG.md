@@ -68,3 +68,15 @@ if student passes are off then the footfall is the number of students whove regi
 **Prompt:** Approve plan
 
 **Work:** Part A done: migration 0002 adds the visitor role, club or department organisers and a must-change-password flag; the API blocks flagged accounts until `POST /api/auth/change-password` succeeds, which revokes older tokens; demo visitor and department accounts seeded; 7 tests added. Part B done: migration 0003 replaces the unused guest sketch tables with events, slots inside approved bookings, registrations with a database-enforced seat limit, signed versioned passes and once-a-day check-ins; a new `events` module (routes, controller, service, repository) with 41 tests, including 20-way races for the last seat and for one pass at 20 gates; seven deliberate breaks each caught by their test; `docs/ARCHITECTURE.md` added and the README updated.
+
+**Prompt:** Close the gaps between the server and the project rules file: `withTransaction` retries on serialization failure (40001) and deadlock (40P01) with a small jittered backoff and a retry cap, with a test that forces a 40001; request-ID middleware (accept or generate `X-Request-Id`, return it, propagate it with AsyncLocalStorage, `requestId` in error bodies); structured JSON logging with pino (requestId, userId, role, method, route, status, durationMs; never passwords, tokens, QR or pass payloads; each error logged once at the error middleware, keeping `cause`); `GET /health` and `GET /ready` next to `/api/health`, and graceful shutdown on SIGTERM; ESLint and Prettier with `npm run lint`, fixing what they flag without changing behaviour. Update the README and `docs/ARCHITECTURE.md`, log each prompt here, commit on the branch without pushing.
+
+**Work:** Read the server, ran the suite (94 passing) and posted a plan: pino as the one new runtime dependency, ESLint and Prettier as dev dependencies, no schema changes. No code changed; waiting for approval.
+
+**Prompt:** Approve plan
+
+**Work:** Added ESLint and Prettier for `server/` (`npm run lint`, `npm run format`) in a formatting-only commit, then made `withTransaction` retry 40001 and 40P01 up to 3 times with a random 10-80 ms wait and answer `503 try_again` when the retries run out; 4 new tests, including a real write-skew race under SERIALIZABLE. 98 tests passing.
+
+**Prompt:** continue
+
+**Work:** Added request ids (`X-Request-Id`, AsyncLocalStorage, `requestId` in every error body), pino JSON logs (one line per request with the route pattern, each error logged once with its cause, secrets never logged), `GET /health` and `GET /ready`, and a graceful shutdown that drains requests before closing the pool; the three 429 responses now go through the error middleware. 14 new tests, each checked by breaking the code it guards. README and `docs/ARCHITECTURE.md` updated. 112 tests passing, lint clean.

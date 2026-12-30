@@ -1,6 +1,8 @@
 export class HttpError extends Error {
-  constructor(status, message, { code, details } = {}) {
-    super(message);
+  // `cause` is the error this one translates (a Postgres error, say). It is
+  // logged, never sent to the client.
+  constructor(status, message, { code, details, cause } = {}) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'HttpError';
     this.status = status;
     this.code = code;
