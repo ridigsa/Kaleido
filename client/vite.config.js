@@ -9,4 +9,9 @@ export default defineConfig({
       '/api': process.env.API_URL ?? 'http://localhost:4000',
     },
   },
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.js'],
+    include: ['src/**/*.test.{js,jsx}'],
+  },
 });

@@ -312,6 +312,80 @@ sequenceDiagram
 
 After 10 seconds it closes the remaining connections and the process exits with code 1. A second signal while draining changes nothing.
 
+## The web client
+
+The client is a React app built with Vite. It holds no rules of its own: every page asks the API, and the API decides. The client's job is to show the answer quickly and to make failures traceable.
+
+```mermaid
+flowchart LR
+  subgraph Page["A page"]
+    F["Form<br/>react-hook-form + zod"]
+    V["View<br/>loading, empty, error"]
+  end
+  Q[("TanStack Query cache<br/>keys like ['events', 'detail', id]")]
+  A["api.js<br/>token, JSON, ApiError"]
+  S[Express API]
+
+  F -- "mutation" --> A
+  V -- "useQuery" --> Q
+  Q -- "fetch on miss or stale" --> A
+  A -- "/api via Vite proxy" --> S
+  S -- "JSON or { error: { code, message, details } }" --> A
+  A -- "data or ApiError" --> Q
+  F -- "on success: invalidate keys,<br/>or write the returned row" --> Q
+```
+
+### Pages and who sees them
+
+`App.jsx` holds the routes. `Allowed` wraps each page that needs a permission and shows "not available for your account" otherwise. The permission list comes from `GET /api/auth/me`, which builds it with the same `permissionsFor` the server checks against, so the menu and the guards can't drift from the server. They are a convenience only: the server checks every request.
+
+Organiser pages (bookings, event management, gate) are loaded only when first opened. Attendees never download them, and the QR reader (jsqr) comes only with the gate page, in a 139 kB chunk of its own.
+
+### Server state and forms
+
+- **Queries:** keys are grouped by domain (`events`, `schedule`, `bookings`, `rooms`), so one mutation can refresh everything it affects. Registering invalidates `events` and `schedule`; approving a booking invalidates `bookings` and `rooms`.
+- **Writes that return the row:** editing an event returns the whole event, so `ManageEvent` writes it straight into the cache instead of fetching again.
+- **Retries:** only network failures and 5xx responses are retried, at most twice. A 4xx is an answer, and retrying it would repeat the same refusal.
+- **Forms:** react-hook-form with zod schemas that mirror the server's limits (booking length 15 minutes to 12 hours, title length, a fee of at most ₹1,00,000 with at most two decimals). They catch mistakes before a request is sent. The server validates again and its message is shown if it still refuses.
+- **Filters in the URL:** the event list keeps search, dates, sort and page in the query string, so the back button and shared links work.
+
+### Errors you can trace
+
+`api.js` turns every error response into an `ApiError` with `status`, `code`, `message`, `details` and `requestId` (from the body or the `X-Request-Id` header). A network failure becomes `network_error` with status 0. Pages show the message, and a small line under it shows the code and the request ID, which is what to search the server log for. Two codes change where the user is: a 401 on a signed-in session signs out, and `password_change_required` sends the user to the change-password page.
+
+### Time
+
+Every date and time is shown on the campus clock, `Asia/Kolkata`, whatever the device's time zone. Times are written to the API as ISO strings with a fixed `+05:30` offset, which is safe because India has no daylight saving. Times use `hourCycle: 'h23'`, because some browsers turn `hour12: false` into "24:00" at midnight.
+
+### The gate screen
+
+```mermaid
+stateDiagram-v2
+  [*] --> NoGate: first visit
+  NoGate --> Ready: gate named (kept on this device)
+  Ready --> Checking: QR read or code typed
+  Checking --> Admitted: 201
+  Checking --> Refused: 4xx with its code
+  Checking --> Unreachable: network error or 5xx
+  Admitted --> Ready: Next person
+  Refused --> Ready: Next person
+  Unreachable --> Ready: Next person
+```
+
+- **One result at a time:** the camera stops reading while a check is in flight or a result is showing. The result card stays until "Next person", so the person at the gate can see it, and focus moves to that button. Afterwards focus goes back to the code box after a typed code, or to the scanner after a scan, so a phone's keyboard never covers the camera.
+- **No double reads:** after "Next person", the same QR is ignored until it has been out of view for 4 seconds, since it is probably the same person still holding up their phone.
+- **Safe to retry:** if the API can't be reached, the card says so and that a second try can never admit anyone twice. The database's one-check-in-per-day constraint is what makes that true.
+- **Readable at arm's length:** the cards are full-width green or red with a large title. White text measures 5.0:1 on the green and 6.5:1 on the red; WCAG AA needs 4.5:1. The title says the outcome in words, so colour is never the only signal.
+- **Camera fallback:** the camera needs a secure page (localhost or HTTPS) and the user's permission. When either is missing the screen says which, and the typed code works the same way.
+
+### Footfall
+
+The manage page shows footfall as tables with thin bars inside the rows, not a separate chart. The numbers are in the table, so a screen reader or a colour-blind organiser reads the same figures. By hour, each bar has two parts: people checked in (blue) and people registered for slots that need no pass (orange), with a legend in the column header. It refreshes every 30 seconds while the page is open.
+
+### Tests
+
+Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a small fake API (`client/src/test/fake-api.jsx`) that matches routes like `GET /api/events/:id` and records every call, so tests check what was sent as well as what is shown. The role permissions in the fake come from the server's own `permissions.js`. A separate test draws a pass QR with the same library and settings as My schedule and checks that jsqr reads back the exact token.
+
 ## Decisions and why
 
 | Decision | Why |
@@ -341,6 +415,12 @@ After 10 seconds it closes the remaining connections and the process exits with 
 | Shutdown: stop accepting, drain, then close the pool, within 10 s | Requests already running finish with their database connections intact. The cap means a stuck request can't keep the process alive forever. |
 | ESLint and Prettier on `server/`, `no-console` in `src/` | One style, checked by `npm run lint`. `no-console` keeps every API log line structured and tagged with its request id. |
 
+| Server state in TanStack Query, no global store | The server owns the data. A cache with keys and invalidation is all the client needs, and stale data refreshes itself. |
+| Check-in QR read in the browser with jsqr, with typed codes as the fallback | Works on any phone with a browser, with no app to install. The typed code covers a broken camera, a cracked screen or a refused permission. |
+| Fixed `+05:30` offset instead of a time zone library | India has no daylight saving, so the offset never changes. One less dependency. |
+| Footfall as table rows with bars | The exact numbers stay readable without hover, colour or a chart library. |
+| Organiser pages loaded on first use | Attendees, the largest group, download less. |
+
 ## Known limits
 
 - **Overnight slots:** a slot running past midnight spans two campus days, so one pass could check in once on each.
@@ -350,3 +430,7 @@ After 10 seconds it closes the remaining connections and the process exits with 
 - **Logs on stdout only:** no shipping or retention; the hosting platform has to collect them.
 - **Lint covers `server/` only:** the client has no ESLint or Prettier yet.
 - **Older phases' layout:** the earlier phases keep their SQL in services rather than repositories.
+- **Camera on real phones:** the QR reader is tested by decoding a drawn QR, not yet with a phone camera at a real gate.
+- **Admins and new events:** admins can manage any event, but the New event page is only for clubs, so an admin can't create an event for a club from the web app.
+- **No lint setup:** ESLint and Prettier aren't configured yet.
+- **Shared test database:** the server tests run against the development database and leave test events and users behind. `npm run db:reset` cleans up.

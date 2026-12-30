@@ -14,7 +14,8 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 4. Rooms and bookings | Room search, booking requests, admin approval, no double booking | Done |
 | 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
 | 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
-| 7. Event pages | Event list and page, my schedule with pass QR, organiser forms, gate screen | Next |
+| 7. Event pages | Event list and page, my schedule with pass QR, room bookings, organiser forms, footfall, gate screen | Done |
+| 8. Wallet and admin pages | Top-up and QR payment screens, vendor scanner, admin dashboard | Not started |
 
 ## Quick start
 
@@ -80,8 +81,10 @@ Run from the repository root.
 | `npm run db:up` / `db:down` | Start / stop the Postgres container |
 | `npm run db:migrate` | Apply any migrations not yet applied (see "Changing the database") |
 | `npm run db:reset` | Drop everything, re-apply every migration, re-seed (dev only) |
-| `npm run seed` | Create or reset the demo accounts and rooms (safe to re-run) |
-| `npm test` | Run every test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another |
+| `npm run seed` | Create or reset the demo accounts and rooms, and add three demo events dated from today (safe to re-run; events that already exist are left alone) |
+| `npm test` | Run the server tests, then the client tests |
+| `npm run test:server` | Every server test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another, against the real database |
+| `npm run test:client` | The page tests (Vitest and Testing Library, with `fetch` replaced by a fake API in `client/src/test/fake-api.jsx`) |
 | `npm run test:race` | Fire parallel redeems, payments and approvals at the API and check that nothing is spent or booked twice (see below) |
 | `npm run test:overlap` | Two admins approve two overlapping bookings at the same moment; exactly one may win (see below) |
 | `npm run lint` | ESLint and a Prettier check over `server/` (both must pass) |
@@ -124,9 +127,17 @@ server/
     modules/events/       Events, slots, registrations, passes, check-ins, footfall:
                           routes -> controller -> service -> repository, with its tests
 client/
-  src/api.js              fetch wrapper that attaches the token
-  src/auth.jsx            Auth context: login, logout, current user
-  src/pages/              Login and Home
+  vite.config.js          Dev proxy for /api, and the Vitest setup
+  src/main.jsx            Mounts the app with the router, query cache and auth
+  src/App.jsx             Routes; organiser pages load only when first opened
+  src/api.js              fetch wrapper: attaches the token, turns error bodies into ApiError
+  src/query-client.js     TanStack Query cache: retries only network and server errors
+  src/auth.jsx            Auth context: sign in, sign out, current user, permissions
+  src/format.js           Rupees, and dates and times on the campus clock (IST)
+  src/components/         Layout, loading/empty/error states, form fields, poster,
+                          event and slot fields, footfall tables, camera scanner
+  src/pages/              One file per screen (see "Web app" below), tests beside them
+  src/test/               Fake API, fixtures and test setup
 ```
 
 ## Roles and permissions
@@ -149,6 +160,37 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Create and edit events, slots and posters; see footfall (clubs: their own; admins: all) | | | ✓ | | ✓ |
 | Revoke and reissue passes; check people in (clubs: at their own events; admins: all) | | | ✓ | | ✓ |
 | Dashboard, users, audit log | | | | | ✓ |
+
+## Web app
+
+The menu shows only the pages the signed-in role may use. The server checks every request again, so the menu is a convenience, not the guard.
+
+| Page | Path | Who | What it does |
+| --- | --- | --- | --- |
+| Events | `/events` | Everyone | Upcoming events, with search, date range and sort kept in the URL |
+| Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot; organisers see registered/capacity and the 95% warning |
+| My schedule | `/schedule` | Students, visitors | Registered slots by fest day, each pass as a QR with its typed code |
+| My events / Manage events | `/manage` | Clubs, admins | A club's own events; admins see every upcoming event |
+| New event | `/manage/new` | Clubs | Event details and one or more slots, each placed in an approved room booking |
+| Manage event | `/manage/:id` | Clubs, admins | Edit details, upload a poster, add, move or remove slots, live footfall |
+| Gate | `/gate` | Clubs, admins | Check people in by camera or typed code; look up a pass to cancel it or issue a new QR |
+| Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests; admins approve or reject pending ones |
+| Request a room | `/bookings/new` | Clubs | Pick a time and headcount, see the free rooms, send a request |
+| Account | `/account` | Everyone | Who is signed in, what the role can do, a link to change the password; admins also see the user list |
+
+Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
+
+### Try the event flow
+
+After `npm run seed`, three demo events exist. Open Mic Evening starts within the hour, and check-in opens 3 hours before a slot, so its gate is open straight away.
+
+1. Sign in as the student, open Open Mic Evening and register. My schedule now shows the pass QR and its code.
+2. In another browser (or a private window), sign in as the club and open **Gate**. Name the gate, then type the student's code. The card turns green: "Admitted".
+3. Type the same code again. The card turns red and says when and at which gate the pass was already used.
+4. Under "Look up a pass", find the code and issue a new QR. The old code now gives "No such pass", and the student's schedule shows the new one.
+5. Open **My events**, then Open Mic Evening, to see the check-in in the footfall tables.
+
+The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
 
 ## API (so far)
 

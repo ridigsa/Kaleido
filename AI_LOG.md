@@ -80,3 +80,11 @@ if student passes are off then the footfall is the number of students whove regi
 **Prompt:** continue
 
 **Work:** Added request ids (`X-Request-Id`, AsyncLocalStorage, `requestId` in every error body), pino JSON logs (one line per request with the route pattern, each error logged once with its cause, secrets never logged), `GET /health` and `GET /ready`, and a graceful shutdown that drains requests before closing the pool; the three 429 responses now go through the error middleware. 14 new tests, each checked by breaking the code it guards. README and `docs/ARCHITECTURE.md` updated. 112 tests passing, lint clean.
+
+**Prompt:** Plan Part C
+
+**Work:** Explored the client (no router, no server-state library, no forms library, only Login and Home pages) and proposed a plan for the event pages in four committed steps, with the new dependencies, test approach and choices listed. No code changed; waiting for approval.
+
+**Prompt:** Approve plan
+
+**Work:** Part C done in four committed steps. C1: router, TanStack Query, react-hook-form with zod, an API error class carrying `code` and request ID, and the first-sign-in password screen. C2: event list, event page with registration and the 95% warning, and my schedule with pass QRs. C3: room booking requests and admin review, creating and managing events (poster, slots, footfall tables), and three seeded demo events. C4: the gate screen with camera scanning (jsqr), typed codes, and pass lookup with cancel and reissue. 61 client tests run against a fake API, including one that checks jsqr reads the drawn pass QR back exactly. Each step had a deliberate break that its tests caught, and a test found a real bug (moving a slot overwrote its times), now fixed. Every page was checked at 375 px against the real API. The keyboard pass found focus lost after "Next person" at the gate (fixed and tested) and a trace line below contrast on the result cards (fixed). README and ARCHITECTURE updated.
