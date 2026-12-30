@@ -59,11 +59,11 @@ const CLASSROOMS = [
 // PATCH /api/rooms/:id.
 export const CAMPUS_ROOMS = [
   ...CLASSROOMS.map((name) => ({ name, kind: 'classroom', capacity: 60 })),
-  { name: 'Auditorium', kind: 'auditorium', capacity: 800 },
+  { name: 'Auditorium', kind: 'auditorium', capacity: 800, headline: true },
   { name: 'Auditorium Foyer', kind: 'other', capacity: 200 },
   { name: 'OAT', kind: 'open_air', capacity: 1500 },
   { name: 'OAT Stage', kind: 'open_air', capacity: 500 },
-  { name: 'Library Lawns Stage', kind: 'open_air', capacity: 500 },
+  { name: 'Library Lawns Stage', kind: 'open_air', capacity: 500, headline: true },
   { name: 'Music Room', kind: 'other', capacity: 40 },
   { name: 'Art Room', kind: 'other', capacity: 40 },
   { name: 'ELAS Room', kind: 'other', capacity: 40 },
@@ -106,15 +106,16 @@ export async function seed(client) {
   }
   for (const room of CAMPUS_ROOMS) {
     await client.query(
-      `INSERT INTO rooms (name, building, kind, capacity, amenities)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO rooms (name, building, kind, capacity, amenities, is_headline)
+       VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (name) DO UPDATE
-         SET building  = EXCLUDED.building,
-             kind      = EXCLUDED.kind,
-             capacity  = EXCLUDED.capacity,
-             amenities = EXCLUDED.amenities,
-             is_active = true`,
-      [room.name, room.building ?? null, room.kind, room.capacity, room.amenities ?? []],
+         SET building    = EXCLUDED.building,
+             kind        = EXCLUDED.kind,
+             capacity    = EXCLUDED.capacity,
+             amenities   = EXCLUDED.amenities,
+             is_headline = EXCLUDED.is_headline,
+             is_active   = true`,
+      [room.name, room.building ?? null, room.kind, room.capacity, room.amenities ?? [], room.headline ?? false],
     );
   }
   console.log(`  ${CAMPUS_ROOMS.length} rooms`);

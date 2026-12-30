@@ -15,21 +15,28 @@ const EVENT_COLUMNS = `
 /**
  * One page of events with their first slot start, last slot end, slot count
  * and venues. `slotsBetween` keeps events with a slot in [from, to); either
- * end may be null for open.
+ * end may be null for open. `show` is 'headliners' (a slot in a headline
+ * venue), 'club' or 'department' (the host's kind), or null for all.
+ *
+ * Seats left and "filling fast" count only slots that have not ended.
  */
-export async function listEvents(db, { search, hostId, slotsBetween, sort, limit, offset }) {
+export async function listEvents(db, { search, hostId, slotsBetween, show, sort, limit, offset }) {
   // sort comes from a zod enum ('asc' | 'desc'), never from raw input.
   const direction = sort === 'desc' ? 'DESC' : 'ASC';
   const { rows } = await db.query(
     `SELECT ${EVENT_COLUMNS},
-            s.starts_at, s.ends_at, s.slot_count, s.venues,
+            s.starts_at, s.ends_at, s.slot_count, s.venues, s.headliner, s.seats_left, s.filling_fast,
             count(*) OVER () AS total
        FROM events e
        JOIN users h ON h.id = e.host_id
        LEFT JOIN event_posters p ON p.event_id = e.id
        CROSS JOIN LATERAL (
          SELECT min(es.starts_at) AS starts_at, max(es.ends_at) AS ends_at, count(es.id)::int AS slot_count,
-                coalesce(array_agg(DISTINCT r.name ORDER BY r.name) FILTER (WHERE r.name IS NOT NULL), '{}') AS venues
+                coalesce(array_agg(DISTINCT r.name ORDER BY r.name) FILTER (WHERE r.name IS NOT NULL), '{}') AS venues,
+                coalesce(bool_or(r.is_headline), false) AS headliner,
+                coalesce(sum(es.capacity - es.registered_count) FILTER (WHERE es.ends_at > now()), 0)::int AS seats_left,
+                coalesce(bool_or(es.ends_at > now() AND es.registered_count < es.capacity
+                                 AND es.registered_count * 5 >= es.capacity * 4), false) AS filling_fast
            FROM event_slots es
            JOIN bookings b ON b.id = es.booking_id
            JOIN rooms r ON r.id = b.room_id
@@ -42,6 +49,9 @@ export async function listEvents(db, { search, hostId, slotsBetween, sort, limit
                WHERE w.event_id = e.id
                  AND w.ends_at > coalesce($4::timestamptz, '-infinity')
                  AND w.starts_at < coalesce($5::timestamptz, 'infinity')))
+        AND ($8::text IS NULL
+             OR ($8 = 'headliners' AND s.headliner)
+             OR h.org_type::text = $8)
       ORDER BY s.starts_at ${direction} NULLS LAST, e.title, e.id
       LIMIT $6 OFFSET $7`,
     [
@@ -52,7 +62,23 @@ export async function listEvents(db, { search, hostId, slotsBetween, sort, limit
       slotsBetween?.to ?? null,
       limit,
       offset,
+      show ?? null,
     ],
+  );
+  return rows;
+}
+
+/** Fest days (campus clock) that still have a slot to come, with how many events each has. */
+export async function listEventDays(db, { limit }) {
+  const { rows } = await db.query(
+    `SELECT to_char((starts_at AT TIME ZONE '${FEST_TIME_ZONE}')::date, 'YYYY-MM-DD') AS day,
+            count(DISTINCT event_id)::int AS events
+       FROM event_slots
+      WHERE ends_at > now()
+      GROUP BY 1
+      ORDER BY 1
+      LIMIT $1`,
+    [limit],
   );
   return rows;
 }

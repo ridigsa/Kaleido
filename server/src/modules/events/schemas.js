@@ -30,6 +30,8 @@ export const listEventsQuery = z
     from: isoDateTime.optional(),
     to: isoDateTime.optional(),
     sort: z.enum(['asc', 'desc']).default('asc'),
+    // Headliners (a slot in a headline venue), or events by clubs or by departments.
+    show: z.enum(['headliners', 'clubs', 'departments']).optional(),
     page: z.coerce.number().int().min(1).max(1000).default(1),
     pageSize: z.coerce.number().int().min(1).max(EVENT_LIMITS.maxPageSize).default(EVENT_LIMITS.pageSize),
     // Organisers: only my events, past ones and ones without slots included.

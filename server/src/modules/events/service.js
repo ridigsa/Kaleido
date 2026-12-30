@@ -51,17 +51,25 @@ const passNotFound = () => new NotFoundError('Pass not found', { code: 'pass_not
  * chosen dates). Organisers asking for `mine` see all their own events,
  * including past ones and ones without slots yet.
  */
-export async function listEvents({ user, q, from, to, sort, page, pageSize, mine }) {
+const SHOW = { headliners: 'headliners', clubs: 'club', departments: 'department' };
+
+export async function listEvents({ user, q, from, to, show, sort, page, pageSize, mine }) {
   const useDates = !mine || Boolean(from || to);
   const rows = await repo.listEvents(pool, {
     search: q || null,
     hostId: mine ? user.id : null,
     slotsBetween: useDates ? { from: from ?? (mine ? null : new Date()), to: to ?? null } : null,
+    show: show ? SHOW[show] : null,
     sort,
     limit: pageSize,
     offset: (page - 1) * pageSize,
   });
   return { rows, total: rows[0]?.total ?? 0 };
+}
+
+/** The fest days still to come that have events, for the day filter: two weeks at most. */
+export async function listEventDays() {
+  return repo.listEventDays(pool, { limit: 14 });
 }
 
 /** The event page: details and slots, plus organiser-only numbers for the host and admins. */

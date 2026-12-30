@@ -181,7 +181,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 
 | Page | Path | Who | What it does |
 | --- | --- | --- | --- |
-| Events | `/events` | Everyone | Upcoming events, with search, date range and sort kept in the URL |
+| Events | `/events` | Everyone | Search, chips for each fest day still to come and for the kind (headliners, clubs, departments), and a switch to group by club. Headliners (a slot in the main auditorium or on the library lawn) get their own row first. Each tile shows seats left, Filling fast or Full. A click opens the event in a drawer to register; the filters and the open event are kept in the URL |
 | Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot; organisers see registered/capacity and the 95% warning |
 | My schedule (visitors: My passes) | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used, Ended or Cancelled. A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
 | My events / Manage events | `/manage` | Clubs, admins | A club's own events; admins see every upcoming event |
@@ -239,7 +239,8 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/bookings/:id/approve` | admin | Approve a pending request (`{ note? }`) |
 | `POST` | `/api/bookings/:id/reject` | admin | Reject a pending request (`{ note }`, required) |
 | `POST` | `/api/bookings/:id/cancel` | club (own), admin | Withdraw a pending or approved booking before it starts (`{ reason? }`) |
-| `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true` |
+| `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `show=headliners\|clubs\|departments`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true`. Each event says if it is a `headliner`, its `seatsLeft` in slots still to come, and `fillingFast` (a slot at least 80% taken but not full) |
+| `GET` | `/api/events/days` | signed in | Fest days still to come that have events, with how many each has (two weeks at most) |
 | `POST` | `/api/events` | club, admin | Create an event with its slots (see below) |
 | `GET` | `/api/events/schedule` | student, visitor | My registrations in time order, with pass QRs and when each pass was last checked in (`lastCheckedInAt`) |
 | `GET` | `/api/events/:id` | signed in | The event page: details, fee, slots. The host and admins also see seat counts and the 95% warning |
@@ -553,6 +554,7 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 | `0002_accounts.sql` | Adds the visitor role, `users.org_type` (club or department) and `users.must_change_password` |
 | `0003_events.sql` | Replaces the unused guest and pass sketch tables with events, slots, posters, registrations, passes and check-ins |
 | `0004_profile_details.sql` | Adds `users.student_id` (students only, unique whatever the case) and `users.faculty_adviser` (clubs and departments only) |
+| `0005_headline_venues.sql` | Adds `rooms.is_headline`, set for the auditorium and the library lawn stage |
 
 - **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.

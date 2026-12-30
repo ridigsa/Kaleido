@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createUser, refuseProduction, startApi } from '../../../test/support.js';
+import { createUser, pool, refuseProduction, startApi } from '../../../test/support.js';
 import { createOrganiser, eventWithSlot, hoursFromNow, registered, uniqueTitle } from './test-helpers.js';
 
 refuseProduction('the browse and footfall test');
@@ -96,6 +96,83 @@ describe('the event list', () => {
   test('search text is matched literally, not as a pattern', async () => {
     const res = await listEvents({ q: '%' });
     assert.equal(res.body.total, 0, 'a % in the search does not match everything');
+  });
+});
+
+describe('headliners, kinds of host, seats and days', () => {
+  const word = uniqueTitle('Gala').replace(' ', '');
+  let headline;
+  let clubEvent;
+  let departmentEvent;
+
+  before(async () => {
+    const department = await createOrganiser('Browse Test Department', 'department');
+    headline = await eventWithSlot(api, {
+      club,
+      admin,
+      startsIn: 300,
+      capacity: 5,
+      event: { title: `${word} Main Stage` },
+    });
+    await pool.query('UPDATE rooms SET is_headline = true WHERE id = $1', [headline.roomId]);
+    clubEvent = await eventWithSlot(api, { club, admin, startsIn: 310, event: { title: `${word} Club Night` } });
+    departmentEvent = await eventWithSlot(api, {
+      club: department,
+      admin,
+      startsIn: 320,
+      event: { title: `${word} Department Talk` },
+    });
+  });
+
+  const ids = (res) => res.body.events.map((e) => e.id);
+
+  test('headliners are the events with a slot in a headline venue', async () => {
+    const all = await listEvents({ q: word });
+    const headliners = await listEvents({ q: word, show: 'headliners' });
+
+    assert.deepEqual(ids(headliners), [headline.event.id]);
+    assert.deepEqual(
+      all.body.events.map((e) => e.headliner),
+      [true, false, false],
+    );
+  });
+
+  test('clubs and departments are told apart by the host', async () => {
+    assert.deepEqual(ids(await listEvents({ q: word, show: 'clubs' })), [headline.event.id, clubEvent.event.id]);
+    assert.deepEqual(ids(await listEvents({ q: word, show: 'departments' })), [departmentEvent.event.id]);
+  });
+
+  test('seats left, and filling fast once a slot is 80% taken', async () => {
+    const card = async () => (await listEvents({ q: word, show: 'headliners' })).body.events[0];
+    assert.equal((await card()).seatsLeft, 5);
+    assert.equal((await card()).fillingFast, false);
+
+    for (let i = 0; i < 4; i += 1) {
+      const attendee = await createUser('student', 'Browse Seat Taker');
+      await registered(api, attendee, headline.event.id, headline.slotId);
+    }
+    assert.equal((await card()).seatsLeft, 1);
+    assert.equal((await card()).fillingFast, true);
+
+    const last = await createUser('student', 'Browse Last Seat');
+    await registered(api, last, headline.event.id, headline.slotId);
+    assert.equal((await card()).seatsLeft, 0);
+    assert.equal((await card()).fillingFast, false, 'a full slot is full, not filling');
+  });
+
+  test('an unknown kind is refused', async () => {
+    const res = await listEvents({ show: 'everything' });
+    assert.equal(res.status, 400);
+  });
+
+  test('the days still to come, each with how many events it has', async () => {
+    const res = await api('/events/days', { token: student.token });
+    assert.equal(res.status, 200);
+    const days = res.body.days.map((d) => d.day);
+    assert.deepEqual(days, [...days].sort(), 'in order');
+    assert.ok(days.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+    assert.ok(res.body.days.every((d) => d.events > 0));
+    assert.ok(res.body.days.length <= 14);
   });
 });
 

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { api } from '../api.js';
@@ -40,16 +41,24 @@ export default function EventPage() {
   );
 }
 
-function EventDetails({ event }) {
+/**
+ * An event's poster, details and slots with their Register buttons: the
+ * event page, and the drawer on the Events page. `level` is the title's
+ * heading level; `titleId` names a drawer after the title.
+ */
+export function EventDetails({ event, level = 1, titleId }) {
   const { can } = useAuth();
   const canRegister = can('event:register');
+  const slotsId = useId();
+  const Title = `h${level}`;
+  const SlotsHeading = `h${level + 1}`;
 
   return (
     <article className="event-page">
       <header className={`card event-header${event.posterUrl ? ' has-poster' : ''}`}>
         {event.posterUrl && <Poster url={event.posterUrl} title={event.title} size="large" />}
         <div className="event-header-body">
-          <h1>{event.title}</h1>
+          <Title id={titleId}>{event.title}</Title>
           <p className="muted">by {hostName(event.host)}</p>
           {event.canManage && (
             <p>
@@ -70,8 +79,8 @@ function EventDetails({ event }) {
         </div>
       </header>
 
-      <section className="card" aria-labelledby="slots-heading">
-        <h2 id="slots-heading">{event.slots.length === 1 ? 'When and where' : 'Slots'}</h2>
+      <section className="card" aria-labelledby={slotsId}>
+        <SlotsHeading id={slotsId}>{event.slots.length === 1 ? 'When and where' : 'Slots'}</SlotsHeading>
         {!canRegister && !event.canManage && (
           <p className="muted small">Students and visitors register for events here.</p>
         )}

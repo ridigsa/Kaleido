@@ -21,6 +21,10 @@ export async function listEvents(req, res) {
   });
 }
 
+export async function listEventDays(req, res) {
+  res.json({ days: await service.listEventDays() });
+}
+
 export async function getEvent(req, res) {
   const { id } = parseOr400(schemas.eventParams, req.params);
   res.json(toEventPage(await service.getEvent({ user: req.user, eventId: id })));
@@ -180,6 +184,11 @@ function toEventCard(row) {
     slotCount: row.slot_count,
     venues: row.venues,
     posterUrl: posterUrl(row),
+    // A slot in the main auditorium or on the library lawn.
+    headliner: row.headliner,
+    // Seats left across the slots still to come, and whether one is 80% taken.
+    seatsLeft: row.seats_left,
+    fillingFast: row.filling_fast,
   };
 }
 

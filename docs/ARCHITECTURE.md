@@ -431,6 +431,10 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Student ID and faculty adviser have no edit endpoint | They come from college records when the account is loaded. A CHECK keeps each on the right kind of account, and student IDs are unique whatever the letter case. |
 | The schedule's day runs 09:00 to 02:00, and a slot starting before 05:00 belongs to the night before | A midnight jam is part of that evening's programme, which is how people plan a fest night. The registrations table still shows each slot's real date. |
 | A pass's "Used" comes from its latest check-in, read with the schedule | One subquery on an indexed column; no new column to keep in step with `check_ins`. |
+| Headline venues are a flag on the room, not a list of names in code | Renaming a room or adding a second stage is a data change. |
+| "Filling fast" at 80% of a slot taken; the organiser warning stays at 95% | Attendees need the nudge earlier than organisers need to book a bigger room. |
+| Events load 24 at a time with "Show more", not numbered pages | Headliners and the club groups read as one list; page numbers would cut a club's events in two. |
+| The open event is a drawer named in the URL (`?event=`) | Back closes it, a link to it can be shared, and the event's own page still works in a new tab. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
 ## Known limits

@@ -14,6 +14,9 @@ export function eventCard(overrides = {}) {
     slotCount: 1,
     venues: ['Open Air Theatre'],
     posterUrl: null,
+    headliner: false,
+    seatsLeft: 40,
+    fillingFast: false,
     ...overrides,
   };
 }
