@@ -43,6 +43,8 @@ Open http://localhost:5173 and use one of the demo account buttons.
 
 To wipe the database and start clean at any time: `npm run db:reset` (drops all data, re-applies every migration, re-seeds).
 
+The server tests never touch this database. `npm test` builds a second one beside it on the same Postgres, `kaleido_test` (the name in `DATABASE_URL` plus `_test`, or `TEST_DATABASE_URL` if set), from the migrations before every run, and the tests refuse to run against any database whose name doesn't end in `_test`. So the demo shows only demo data and what you add yourself.
+
 ### Demo accounts
 
 Every account uses the password set in `SEED_PASSWORD` in `server/.env` (default `Kaleido@2026`).
@@ -86,7 +88,7 @@ Run from the repository root.
 | `npm run db:reset` | Drop everything, re-apply every migration, re-seed (dev only) |
 | `npm run seed` | Create or reset the demo accounts and rooms, add three demo events dated from today and four demo stalls with price lists (safe to re-run; events, items and hours that already exist are left alone) |
 | `npm test` | Run the server tests, then the client tests |
-| `npm run test:server` | Every server test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another, against the real database |
+| `npm run test:server` | Every server test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another, against a real Postgres database of their own, `kaleido_test`, rebuilt from the migrations first. For one file: `npm test -w server -- src/modules/announcements/announcements.test.js` |
 | `npm run test:client` | The page tests (Vitest and Testing Library, with `fetch` replaced by a fake API in `client/src/test/fake-api.jsx`) |
 | `npm run test:race` | Fire parallel coupon collections, orders and approvals at the API and check that nothing is spent or booked twice (see below) |
 | `npm run test:overlap` | Two admins approve two overlapping bookings at the same moment; exactly one may win (see below) |
@@ -105,6 +107,7 @@ server/
   scripts/seed.js         Demo users (one per role, plus three more stalls), the campus rooms and the demo stalls
   scripts/migrate.js      Applies pending migrations; refuses if applied ones changed
   scripts/db-reset.js     Drop, re-apply every migration, re-seed
+  scripts/test.js         Runs the server tests on the test database, after rebuilding it
   test/race.test.js       Concurrency test: parallel collections, debits and approvals
   test/booking-overlap.test.js  Two admins approving overlapping bookings at once
   test/migrate.test.js    Migration runner: order, checksums, rollback, locking
@@ -112,6 +115,8 @@ server/
   test/request-logging.test.js    Request ids, the request and error logs, no secrets in them
   test/health-and-shutdown.test.js  /health, /ready and the graceful shutdown
   test/support.js         Shared test setup: in-process API, test users and rooms
+  test/database.js        The test database: its name, and rebuilding it from the migrations
+  test/test-database.test.js  Which database the tests may write to
   src/
     index.js              Starts the HTTP server; drains and closes it on SIGTERM
     app.js                Express app: middleware and routes
@@ -530,7 +535,7 @@ The test has been checked against deliberately broken code:
 - With the `wallet_no_overdraft` constraint dropped, all 20 payments went through against ₹50, and the test failed. That check was made when the scenario spent through payment QRs; coupon orders debit through the same ledger insert and the same constraint.
 - With the `booking_no_overlap` constraint dropped, all 20 overlapping requests were approved, and the test failed.
 
-The script creates its own accounts (emails ending in `@race.kaleido.test`) and room in the database named by `DATABASE_URL`. `npm run db:reset` removes them. It refuses to run when `NODE_ENV=production`.
+The script creates its own accounts (emails ending in `@race.kaleido.test`) and room in the test database, which it rebuilds first, so nothing is left in the one the app uses. It refuses to run when `NODE_ENV=production`.
 
 ## Overlap test
 

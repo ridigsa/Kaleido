@@ -4,7 +4,7 @@
 //
 //   npm test        Postgres must be up (npm run db:up)
 //
-// The dev database holds many admin accounts from other tests, so the
+// The test database holds admin accounts from the other test files, so the
 // last-admin rule is tried inside a transaction that switches the others off
 // and is then rolled back.
 

@@ -1,7 +1,7 @@
 // Shared setup for the tests in this folder: run the real API in-process on a
 // free local port, and create throwaway accounts and rooms to test with.
-// Test accounts have emails ending in @race.kaleido.test; npm run db:reset
-// removes them along with everything else.
+// Test accounts have emails ending in @race.kaleido.test. Everything goes to
+// the test database (test/database.js), which npm test rebuilds before each run.
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
@@ -9,8 +9,19 @@ import { hashPassword } from '../src/auth/passwords.js';
 import { signAccessToken } from '../src/auth/tokens.js';
 import { pool } from '../src/db.js';
 import { logger } from '../src/lib/logger.js';
+import { databaseName, isTestDatabase } from './database.js';
 
 export { pool };
+
+// Nothing a test writes may reach the database the app and the demo use.
+if (!isTestDatabase(process.env.DATABASE_URL)) {
+  const name = process.env.DATABASE_URL ? databaseName(process.env.DATABASE_URL) : 'none';
+  console.error(
+    `The tests write data, so they run only against a test database (its name ends in _test), not "${name}". ` +
+      'Run them with npm test in server/ (add a file to run just that one), which builds the test database first.',
+  );
+  process.exit(1);
+}
 
 // The API logs a line per request; across hundreds of test requests that
 // would bury the test report. Set LOG_LEVEL to see the logs.

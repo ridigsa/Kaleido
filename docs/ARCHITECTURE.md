@@ -478,6 +478,8 @@ Registrations by day is a hand-drawn SVG line chart (`components/DayLines.jsx`),
 
 ### Tests
 
+The server tests run the real API in-process against a real Postgres database, but never the one in `DATABASE_URL`. `scripts/test.js` drops `kaleido_test` (or whatever `TEST_DATABASE_URL` names) on the same server, creates it again, applies every migration and then starts `node --test` with `DATABASE_URL` pointed at it. `test/support.js`, which every test that writes goes through, exits at once if the database's name doesn't end in `_test`, so a test run straight with `node --test` can't write to the demo's data either. Rebuilding on every run means each run starts from an empty, current schema, and a migration that fails on an empty database fails the tests. The tests still share one database within a run, so they count "at least" and make their own accounts, rooms and events. `migrate.test.js` makes and drops scratch databases of its own on the same server.
+
 Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a small fake API (`client/src/test/fake-api.jsx`) that matches routes like `GET /api/events/:id` and records every call, so tests check what was sent as well as what is shown. The role permissions in the fake come from the server's own `permissions.js`. A separate test draws a pass QR with the same library and settings as My schedule and checks that jsqr reads back the exact token.
 
 ## Decisions and why
@@ -562,6 +564,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | A stall marks an item unavailable rather than removing it | A dish that runs out comes back the next day; the switch keeps its price and place in the list. |
 | Statistics highlight one event at a time instead of a colour per event | The brand greens don't make a set of distinct series colours, and adding non-brand colours would clash with the rest of the app. One dark line on grey context reads at once, and the table and keyboard readout carry every number. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
+| The tests get their own database, rebuilt before every run | The admin pages show every row, so test accounts and events in the demo's database crowded out the demo. A real Postgres keeps the constraint, lock and race tests honest, and rebuilding from the migrations each time proves they still build a working schema from nothing. |
 
 ## Known limits
 
@@ -579,4 +582,3 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 - **Typed desk codes last longer than the QR:** a code read out over the phone works for up to two minutes, where a photo of the QR stops after 30 seconds. The buyer still had to pay for the order first, so the most it allows is collecting your own coupon without standing at the desk.
 - **Admins and new events:** admins can manage any event, but the New event page is only for clubs, so an admin can't create an event for a club from the web app.
 - **No lint setup:** ESLint and Prettier aren't configured yet.
-- **Shared test database:** the server tests run against the development database and leave test events and users behind. `npm run db:reset` cleans up.

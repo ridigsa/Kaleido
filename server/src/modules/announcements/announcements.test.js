@@ -4,8 +4,8 @@
 //
 //   npm test        Postgres must be up (npm run db:up)
 //
-// The dev database is also the demo's, so everything this file posts is
-// ended when it finishes, and nothing it posts runs for more than an hour.
+// The test files that run after this one share its database, so everything
+// it posts is ended when it finishes, and nothing it posts runs for more than an hour.
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -39,7 +39,7 @@ before(async () => {
 
 after(async () => {
   // End whatever this file posted, even one a refused account got through,
-  // so nothing a test wrote shows on the shared dev database.
+  // so nothing a test wrote shows to the files that run after this one.
   const accounts = [admin, ...Object.values(readers ?? {})].filter(Boolean).map((account) => account.id);
   await pool.query(
     `UPDATE announcements SET starts_at = least(starts_at, now() - interval '1 second'), ends_at = now()

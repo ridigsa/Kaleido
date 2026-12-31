@@ -11,8 +11,8 @@
 // RACE_ROUNDS times (default 5), because a race that is lost only now and
 // then is still a bug.
 //
-// It writes to the database in DATABASE_URL, so it refuses to run with
-// NODE_ENV=production. npm run db:reset removes the accounts it creates.
+// It writes only to the test database, which npm run test:race rebuilds
+// first, and refuses to run with NODE_ENV=production.
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
