@@ -2,6 +2,8 @@
 
 How the platform is put together, how the data stays correct when many people act at once, and why each design choice was made.
 
+The three things the brief asks for come first: the [system diagram](#the-system), the [database schema](#the-data) and the [tech choices and why](#tech-choices-and-why). After them, each part is explained in depth: events, stalls, the admin pages, notifications, running it, and the web client, with a [table of design decisions](#decisions-and-why) and the [known limits](#known-limits) at the end. Fraud, concurrency, crowd-peak load and network drops are summed up on one page in the [security and failure note](SECURITY.md).
+
 ## The system
 
 ```mermaid
@@ -194,6 +196,27 @@ erDiagram
 ```
 
 The diagram shows the columns that carry rules. Every table is listed in the [README](../README.md#database-tables), and the full definitions are in [`server/db/migrations/`](../server/db/migrations/).
+
+## Tech choices and why
+
+The brief fixes the stack as PERN: PostgreSQL, Express, React and Node.js. The choices were in how each is used and what goes with it.
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Database | PostgreSQL 17 | The rules that protect money, seats and rooms live here as constraints, triggers, row locks and an exclusion constraint (with `btree_gist`), so they hold on every code path and in every race. A deferred constraint checks at commit that each ledger transaction balances. |
+| Database access | `pg` with hand-written, parameterised SQL; no ORM | Correctness depends on the exact SQL: `FOR UPDATE` and `FOR SHARE` locks, `ON CONFLICT DO NOTHING`, and updates that carry their check in the `WHERE`. An ORM would hide those. Parameters keep SQL injection out. |
+| Migrations | Numbered `.sql` files and a small runner, `server/scripts/migrate.js` | Each file runs once, in its own transaction, and is recorded with a checksum. The runner refuses to run if an applied file was edited, renamed or deleted, so every database built from the repository has the same history. |
+| API | Node.js 22 and Express 5 | Express is small and well known, and version 5 passes errors from `async` handlers to the error middleware without wrappers. Node 22 has the rest built in: `crypto` for scrypt, HMAC and constant-time comparison, `AsyncLocalStorage` for request ids, `--watch`, `--env-file` and `node:test`. |
+| Input checks | zod, on the server and in the client's forms | One schema both checks and parses the input, and a bad field gets `400 validation_failed` with its path. The form schemas mirror the server's limits, so most mistakes are caught before anything is sent. |
+| Sign-in | JWT (`jsonwebtoken`) and scrypt password hashes | A signed token keeps the API stateless, so it can run as several copies. The token says only who you are: the role, the active flag and a token version are read from the database on every request, so a role change or "Sign out everywhere" takes effect at once. scrypt comes with Node, so there is no native module to build. |
+| Pass and desk QR | HMAC-SHA256 signed tokens; `qrcode` draws them, `jsQR` reads them from the camera | A forged code is refused without a database read, and the version inside a pass's token makes an old code useless once the pass is reissued. Reading in the browser means the gate and the desk need only a phone, with a typed code when the camera fails. |
+| Security middleware | helmet, cors and express-rate-limit | Standard security headers, one allowed browser origin, and limits on sign-in, password changes, typed pass codes and coupon collection. |
+| Logs | pino, one JSON line per request on stdout | Fast, and every line carries the request id that the user sees with an error, so a failure can be traced. Any log collector can read stdout. |
+| Client | React 19 with react-router, built with Vite | React is the R in PERN. Vite gives a fast dev server whose `/api` proxy keeps the client and the API on one origin, and splits the organiser and admin pages into chunks loaded only when first opened. |
+| Server state | TanStack Query | Caching, refetching and loading states in one place. Reads are retried only after a dropped connection or a server error, and writes are never retried, so the client never sends a payment twice. |
+| Forms | react-hook-form with zod | Field-by-field errors without re-rendering the page on every keystroke, from the same kind of schema the server uses. |
+| Tests | `node:test` against a real Postgres database, rebuilt before every run; Vitest and Testing Library for the client | The server tests run into the real constraints and triggers, which a mocked database could not. The client tests use each page the way a person would, against a fake API that reads the server's own permission table. |
+| Local setup | Docker Compose for Postgres | One command gives everyone the same Postgres 17, set to the campus time zone. |
 
 ## How events work
 
