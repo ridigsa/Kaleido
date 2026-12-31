@@ -175,3 +175,133 @@ describe('event statistics', () => {
     expect(await screen.findByText('This page is not available for your account')).toBeInTheDocument();
   });
 });
+
+describe('event statistics for admins', () => {
+  const hosts = [
+    { id: 'h-drama', name: 'Dramatics Club', orgType: 'club' },
+    { id: 'h-phy', name: 'Physics Department', orgType: 'department' },
+  ];
+  const withHosts = (body) => ({
+    ...body,
+    byEvent: body.byEvent.map((event) => ({
+      ...event,
+      host: event.id === 'e1' ? { id: 'h-drama', name: 'Dramatics Club' } : { id: 'h-phy', name: 'Physics Department' },
+    })),
+    hosts,
+  });
+  const everyClub = withHosts({ ...stats, byDay: { ...stats.byDay, total: [40, 60, 86] } });
+  // Dramatics Club alone: Street Play Night and a second event.
+  const drama = withHosts({
+    ...stats,
+    totals: { registrations: 150, checkedIn: 74, showUpPercent: 72, busiestHour: 18 },
+    byDay: {
+      days: stats.byDay.days,
+      events: [
+        { id: 'e1', counts: [10, 40, 70] },
+        { id: 'e3', counts: [0, 10, 20] },
+      ],
+      total: [10, 50, 90],
+    },
+    byEvent: [
+      stats.byEvent[1],
+      {
+        ...stats.byEvent[1],
+        id: 'e3',
+        title: 'Mime Hour',
+        registered: 30,
+        filledPercent: 30,
+        firstSlotDay: '2030-01-14',
+      },
+    ],
+  });
+
+  async function openAsAdmin(routes = {}) {
+    const calls = fakeApi({
+      ...signedInAs(users.admin),
+      'GET /api/events/stats': ({ query }) => (query.host === 'h-drama' ? drama : everyClub),
+      ...routes,
+    });
+    const user = userEvent.setup();
+    renderApp('/statistics');
+    await screen.findByRole('heading', { name: 'Registrations by day' });
+    return { calls, user };
+  }
+  const statsCalls = (calls) => calls.filter((call) => call.path === '/api/events/stats');
+
+  it("shows every club's events with one line for the whole fest", async () => {
+    await openAsAdmin();
+    expect(screen.getByText('How every club’s events filled, and who turned up.')).toBeInTheDocument();
+    const clubs = screen.getByLabelText('Club');
+    expect(clubs).toHaveValue('');
+    expect(
+      within(clubs)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['All clubs', 'Dramatics Club', 'Physics Department']);
+    expect(screen.queryByLabelText('Highlight')).toBeNull();
+
+    const chart = card('Registrations by day');
+    expect(within(chart).getByRole('img')).toHaveAccessibleName(
+      /^New registrations per day for Whole fest: 186 over 3 days/,
+    );
+    expect(within(chart).getByText('86', { selector: '.chart-end' })).toBeInTheDocument();
+    expect(chart).toHaveTextContent('every event together');
+
+    const rows = within(card('By event')).getAllByRole('row');
+    expect([...rows[0].cells].map((cell) => cell.textContent).slice(0, 2)).toEqual(['Event', 'Club']);
+    expect(rows.slice(1).map((row) => [row.cells[0].textContent, row.cells[1].textContent])).toEqual([
+      ['Quiz Finals', 'Physics Department'],
+      ['Street Play Night', 'Dramatics Club'],
+    ]);
+    expect(card('By event').querySelector('.is-highlighted')).toBeNull();
+  });
+
+  it('narrows to one club, with a line per event', async () => {
+    const { calls, user } = await openAsAdmin();
+    await user.selectOptions(screen.getByLabelText('Club'), 'h-drama');
+    expect(statsCalls(calls).at(-1).query).toEqual({ host: 'h-drama' });
+
+    const chart = card('Registrations by day');
+    expect(
+      await within(chart).findByRole('img', { name: /for Street Play Night: 120 over 3 days/ }),
+    ).toBeInTheDocument();
+    expect(statCard('Registrations')).toHaveTextContent('150');
+    expect(screen.getByLabelText('Highlight')).toHaveValue('e1');
+    // The club is plain from the picker, so the table drops its Club column.
+    expect(within(card('By event')).queryByRole('columnheader', { name: 'Club' })).toBeNull();
+    expect(within(card('By event')).getByRole('rowheader', { name: 'Street Play Night' }).closest('tr')).toHaveClass(
+      'is-highlighted',
+    );
+
+    await user.selectOptions(screen.getByLabelText('Club'), '');
+    expect(await within(chart).findByRole('img', { name: /for Whole fest/ })).toBeInTheDocument();
+  });
+
+  it('keeps the picker when a club has no registrations yet', async () => {
+    const { user } = await openAsAdmin({
+      'GET /api/events/stats': ({ query }) =>
+        query.host === 'h-phy'
+          ? {
+              ...everyClub,
+              totals: { registrations: 0, checkedIn: 0, showUpPercent: null, busiestHour: null },
+              byEvent: [],
+              byDay: { days: [], events: [], total: [] },
+              byHour: [],
+              who: { students: 0, guests: 0, withPass: 0, withoutPass: 0 },
+            }
+          : everyClub,
+    });
+    await user.selectOptions(screen.getByLabelText('Club'), 'h-phy');
+    expect(await screen.findByText('Statistics show once events have registrations.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Club')).toHaveValue('h-phy');
+  });
+
+  it('sits after Money in the admin panel', async () => {
+    await openAsAdmin();
+    const links = within(screen.getByRole('navigation', { name: 'Main' }))
+      .getAllByRole('link')
+      .map((link) => link.querySelector('.nav-label').textContent);
+    expect(links.indexOf('Event statistics')).toBe(links.indexOf('Money') + 1);
+    expect(links.indexOf('Audit log')).toBe(links.indexOf('Event statistics') + 1);
+  });
+});

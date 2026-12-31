@@ -137,6 +137,7 @@ describe('Home for admins', () => {
     expect(money).toHaveTextContent('Topped up₹2,500');
     expect(money).toHaveTextContent('Event fees₹49');
     expect(money).toHaveTextContent('Coupons sold₹0');
+    expect(within(money).getByRole('link', { name: 'See where it sits on Money' })).toHaveAttribute('href', '/money');
   });
 
   it('says so on a day with no events and nothing waiting', async () => {

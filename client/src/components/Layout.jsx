@@ -67,7 +67,19 @@ const PANELS = {
   // Stalls are paid outside the app, with paper coupons or by UPI.
   vendor: ['stall', 'events', 'profile'],
   // Admins work on a laptop, so their longer panel has no phone layout of its own.
-  admin: ['home', 'bookings', 'manageEvents', 'gate', 'rooms', 'users', 'money', 'audit', 'events', 'profile'],
+  admin: [
+    'home',
+    'bookings',
+    'manageEvents',
+    'gate',
+    'rooms',
+    'users',
+    'money',
+    'statistics',
+    'audit',
+    'events',
+    'profile',
+  ],
   coupon_desk: ['desk', 'events', 'profile'],
 };
 const DEFAULT_PANEL = ['events', 'profile'];

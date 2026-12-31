@@ -27,6 +27,9 @@ const slotInput = z
   .refine(endsAfterStart, endsAfterStartError);
 
 export const eventParams = z.object({ id: z.uuid() });
+
+// An admin's statistics for one club or department.
+export const statsQuery = z.object({ host: z.uuid({ error: 'Pick a club or department' }).optional() });
 export const slotParams = z.object({ id: z.uuid(), slotId: z.uuid() });
 export const passParams = z.object({ id: z.uuid() });
 

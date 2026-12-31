@@ -573,13 +573,13 @@ export async function latestAttendeeActivity(db, eventId, limit) {
 // ---------------------------------------------------------------------------
 
 /**
- * Per event with slots: slots, seats, registrations, passes checked in, and
- * for show-up, the passes in slots that have started and how many of those
- * came. Withdrawn passes count in neither.
+ * Per event with slots: its host, slots, seats, registrations, passes
+ * checked in, and for show-up, the passes in slots that have started and how
+ * many of those came. Withdrawn passes count in neither.
  */
 export async function statsByEvent(db, hostId) {
   const { rows } = await db.query(
-    `SELECT e.id, e.title,
+    `SELECT e.id, e.title, h.id AS host_id, coalesce(h.org_name, h.full_name) AS host_name,
             count(*)::int AS slots,
             sum(s.capacity)::int AS seats,
             sum(s.registered_count)::int AS registered,
@@ -588,6 +588,7 @@ export async function statsByEvent(db, hostId) {
             sum(p.due) FILTER (WHERE s.starts_at <= now())::int AS passes_due,
             sum(p.came) FILTER (WHERE s.starts_at <= now())::int AS came
        FROM events e
+       JOIN users h ON h.id = e.host_id
        JOIN event_slots s ON s.event_id = e.id
        CROSS JOIN LATERAL (
          SELECT count(*) AS due,
@@ -597,9 +598,20 @@ export async function statsByEvent(db, hostId) {
           WHERE x.slot_id = s.id
        ) p
       WHERE ($1::uuid IS NULL OR e.host_id = $1)
-      GROUP BY e.id, e.title
+      GROUP BY e.id, e.title, h.id
       ORDER BY e.title, e.id`,
     [hostId],
+  );
+  return rows;
+}
+
+/** Every club, department or other account that hosts an event with slots, by name: the admin's club picker. */
+export async function statsHosts(db) {
+  const { rows } = await db.query(
+    `SELECT h.id, coalesce(h.org_name, h.full_name) AS name, h.org_type
+       FROM users h
+      WHERE EXISTS (SELECT 1 FROM events e JOIN event_slots s ON s.event_id = e.id WHERE e.host_id = h.id)
+      ORDER BY 2, 1`,
   );
   return rows;
 }

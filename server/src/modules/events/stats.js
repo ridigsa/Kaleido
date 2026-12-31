@@ -1,6 +1,7 @@
 // Shapes an organiser's statistics for the page: per-event figures sorted by
-// seats filled, registrations per day as one row of counts per event, who
-// came, footfall by hour of the day, and the three headline numbers.
+// seats filled, registrations per day as one row of counts per event and one
+// for all of them together, who came, footfall by hour of the day, and the
+// three headline numbers.
 
 /** How many days of registrations the by-day chart shows at most (the latest). */
 export const STATS_DAYS = 30;
@@ -39,6 +40,7 @@ export function summariseStats({ events, byDay, who, hours }) {
     .map((row) => ({
       id: row.id,
       title: row.title,
+      host: { id: row.host_id, name: row.host_name },
       slots: row.slots,
       seats: row.seats,
       registered: row.registered,
@@ -82,7 +84,12 @@ export function summariseStats({ events, byDay, who, hours }) {
       showUpPercent: percent(came, due),
       busiestHour: busiest ? busiest.hour : null,
     },
-    byDay: { days, events: [...counts].map(([id, perDay]) => ({ id, counts: perDay })) },
+    byDay: {
+      days,
+      events: [...counts].map(([id, perDay]) => ({ id, counts: perDay })),
+      // Every event together: the whole fest's line, for an admin.
+      total: days.map((_, i) => [...counts.values()].reduce((sum, perDay) => sum + perDay[i], 0)),
+    },
     who: { students: who.students, guests: who.guests, withPass: who.with_pass, withoutPass: who.without_pass },
     byEvent,
     byHour,

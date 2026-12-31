@@ -670,14 +670,20 @@ export async function attendeeActivity({ user, eventId }) {
   return { totals, latest };
 }
 
-/** Statistics across the organiser's events (every event, for an admin). No money: clubs see none. */
-export async function eventStats({ user }) {
-  const hostId = user.role === 'admin' ? null : user.id;
-  const [events, byDay, who, hours] = await Promise.all([
+/**
+ * Statistics across the organiser's own events. An admin sees every event,
+ * or one host's with `host`, and gets the hosts to pick from; anyone else's
+ * `host` is ignored. No money: clubs see none.
+ */
+export async function eventStats({ user, host }) {
+  const isAdmin = user.role === 'admin';
+  const hostId = isAdmin ? (host ?? null) : user.id;
+  const [events, byDay, who, hours, hosts] = await Promise.all([
     repo.statsByEvent(pool, hostId),
     repo.registrationsByDay(pool, hostId),
     repo.registrationsByWho(pool, hostId),
     repo.footfallByHourOfDay(pool, hostId),
+    isAdmin ? repo.statsHosts(pool) : null,
   ]);
-  return { events, byDay, who, hours };
+  return { events, byDay, who, hours, hosts };
 }

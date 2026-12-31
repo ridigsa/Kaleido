@@ -230,6 +230,9 @@ function MoneyToday({ money }) {
           </div>
         ))}
       </dl>
+      <p className="more">
+        <Link to="/money">See where it sits on Money</Link>
+      </p>
     </Card>
   );
 }

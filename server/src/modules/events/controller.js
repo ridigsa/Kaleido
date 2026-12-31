@@ -149,7 +149,11 @@ export async function gateToday(req, res) {
 }
 
 export async function eventStats(req, res) {
-  res.json(summariseStats(await service.eventStats({ user: req.user })));
+  const { host } = parseOr400(schemas.statsQuery, req.query);
+  const { hosts, ...rows } = await service.eventStats({ user: req.user, host });
+  const body = summariseStats(rows);
+  // Only an admin picks a club.
+  res.json(hosts ? { ...body, hosts: hosts.map((h) => ({ id: h.id, name: h.name, orgType: h.org_type })) } : body);
 }
 
 // Who registered: first name and student ID only (null for guests), never

@@ -35,9 +35,9 @@ function useWidth() {
 
 /**
  * days: YYYY-MM-DD strings. series: [{ id, title, counts, firstSlotDay }].
- * highlightId: the series picked out.
+ * highlightId: the series picked out. othersLabel names the other lines together.
  */
-export default function DayLines({ days, series, highlightId }) {
+export default function DayLines({ days, series, highlightId, othersLabel = 'Your other events' }) {
   const [boxRef, width] = useWidth();
   const [active, setActive] = useState(null);
   const tableId = useId();
@@ -85,7 +85,7 @@ export default function DayLines({ days, series, highlightId }) {
         {others.length > 0 && (
           <span className="legend-item">
             <span className="line-key line-key-context" aria-hidden="true" />{' '}
-            {others.length === 1 ? others[0].title : 'Your other events'}
+            {others.length === 1 ? others[0].title : othersLabel}
           </span>
         )}
         {firstSlot >= 0 && (

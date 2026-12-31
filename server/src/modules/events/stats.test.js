@@ -44,8 +44,8 @@ before(async () => {
 
 after(() => closeApi());
 
-const stats = async (user = club) => {
-  const res = await api('/events/stats', { token: user.token });
+const stats = async (user = club, query = '') => {
+  const res = await api(`/events/stats${query}`, { token: user.token });
   assert.equal(res.status, 200, JSON.stringify(res.body));
   return res.body;
 };
@@ -99,9 +99,63 @@ describe("an organiser's statistics", () => {
     for (const e of byDay.events) assert.equal(e.counts.length, byDay.days.length);
   });
 
-  test('cover every event for an admin', async () => {
-    const ids = (await stats(admin)).byEvent.map((e) => e.id);
-    for (const id of [open.event.id, workshop.event.id, otherEvent.event.id]) assert.ok(ids.includes(id));
+  test('cover every event for an admin, each with its club', async () => {
+    const body = await stats(admin);
+    const byId = new Map(body.byEvent.map((e) => [e.id, e]));
+    for (const id of [open.event.id, workshop.event.id, otherEvent.event.id]) assert.ok(byId.has(id));
+    assert.deepEqual(byId.get(open.event.id).host, { id: club.id, name: club.orgName });
+    assert.deepEqual(byId.get(otherEvent.event.id).host, { id: otherClub.id, name: otherClub.orgName });
+    // Still sorted by seats filled across every club.
+    const filled = body.byEvent.map((e) => e.filledPercent);
+    assert.deepEqual(
+      filled,
+      filled.toSorted((x, y) => y - x),
+    );
+  });
+
+  test("give an admin the whole fest's line and the clubs to pick from", async () => {
+    const body = await stats(admin);
+    assert.equal(body.byDay.total.length, body.byDay.days.length);
+    body.byDay.days.forEach((day, i) =>
+      assert.equal(
+        body.byDay.total[i],
+        body.byDay.events.reduce((sum, e) => sum + e.counts[i], 0),
+        day,
+      ),
+    );
+    // At least this file's six registrations today, from every club.
+    assert.ok(body.byDay.total.at(-1) >= 6);
+
+    const hosts = new Map(body.hosts.map((h) => [h.id, h]));
+    assert.deepEqual(hosts.get(club.id), { id: club.id, name: club.orgName, orgType: 'club' });
+    assert.ok(hosts.has(otherClub.id));
+    assert.ok(!hosts.has(admin.id), 'an account with no events is not offered');
+    const names = body.hosts.map((h) => h.name);
+    assert.deepEqual(
+      names,
+      names.toSorted((x, y) => (x < y ? -1 : x > y ? 1 : 0)),
+    );
+  });
+
+  test('narrow to one club for an admin', async () => {
+    const body = await stats(admin, `?host=${club.id}`);
+    assert.deepEqual(body.byEvent.map((e) => e.id).toSorted(), [open.event.id, workshop.event.id].toSorted());
+    assert.deepEqual(body.totals.registrations, 5);
+    assert.deepEqual(body.who, { students: 2, guests: 3, withPass: 4, withoutPass: 1 });
+    assert.equal(body.byDay.total.at(-1), 5);
+    assert.ok(
+      body.hosts.some((h) => h.id === otherClub.id),
+      'the picker keeps every club',
+    );
+
+    assert.equal((await api('/events/stats?host=not-a-club', { token: admin.token })).status, 400);
+  });
+
+  test('keep a club to its own events, whatever host it asks for', async () => {
+    const body = await stats(club, `?host=${otherClub.id}`);
+    assert.deepEqual(body.byEvent.map((e) => e.id).toSorted(), [open.event.id, workshop.event.id].toSorted());
+    assert.equal(JSON.stringify(body).includes(otherEvent.event.id), false);
+    assert.equal(body.hosts, undefined, 'clubs get no club list');
   });
 
   test('are refused to attendees and stalls', async () => {

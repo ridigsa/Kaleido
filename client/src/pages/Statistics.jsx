@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import DayLines from '../components/DayLines.jsx';
 import { HourBar } from '../components/Footfall.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
@@ -10,43 +11,87 @@ import { Empty, QueryView } from '../components/States.jsx';
 const number = new Intl.NumberFormat('en-IN');
 const hourLabel = (hour) => `${String(hour).padStart(2, '0')}:00`;
 const hourRange = (hour) => `${hourLabel(hour)}–${hourLabel((hour + 1) % 24)}`;
+const FEST_LINE = 'whole-fest';
 
 /**
  * Clubs and departments: how their events filled and who turned up, across
- * all of them. No money appears here: event fees go to the fest account.
+ * all of them. Admins see every club's events, or pick one club or
+ * department; with every club, registrations by day is one line for the
+ * whole fest. No money appears here: event fees go to the fest account.
  */
 export default function Statistics() {
   useDocumentTitle('Event statistics');
-  const stats = useQuery({ queryKey: ['events', 'stats'], queryFn: () => api('/events/stats') });
+  const { user } = useAuth();
+  const isAdmin = user.role === 'admin';
+  const [host, setHost] = useState('');
+  const stats = useQuery({
+    queryKey: ['events', 'stats', host],
+    queryFn: () => api(`/events/stats${host ? `?host=${encodeURIComponent(host)}` : ''}`),
+    placeholderData: keepPreviousData,
+  });
   const [picked, setPicked] = useState(null);
-  const pickerId = useId();
+  const ids = { host: useId(), picker: useId() };
 
   const data = stats.data;
+  // With every club, one line for the whole fest; otherwise one per event.
+  const festWide = isAdmin && !host;
   const titles = new Map((data?.byEvent ?? []).map((event) => [event.id, event]));
-  const series = (data?.byDay.events ?? [])
-    .filter((line) => titles.has(line.id))
-    .map((line) => ({ ...line, title: titles.get(line.id).title, firstSlotDay: titles.get(line.id).firstSlotDay }))
-    .sort((a, b) => titles.get(b.id).registered - titles.get(a.id).registered || a.title.localeCompare(b.title));
+  const series = festWide
+    ? data
+      ? [{ id: FEST_LINE, title: 'Whole fest', counts: data.byDay.total, firstSlotDay: null }]
+      : []
+    : (data?.byDay.events ?? [])
+        .filter((line) => titles.has(line.id))
+        .map((line) => ({ ...line, title: titles.get(line.id).title, firstSlotDay: titles.get(line.id).firstSlotDay }))
+        .sort((a, b) => titles.get(b.id).registered - titles.get(a.id).registered || a.title.localeCompare(b.title));
   // The event with the most registrations, until another is picked.
   const highlightId = series.some((line) => line.id === picked) ? picked : (series[0]?.id ?? null);
   const hasData = Boolean(data && data.totals.registrations > 0);
+  const showClubs = Boolean(isAdmin && data?.hosts);
+  const showHighlight = !festWide && series.length > 1;
 
   return (
     <>
       <PageHeader
         title="Event statistics"
-        subtitle="How your events filled, and who turned up."
+        subtitle={
+          isAdmin ? 'How every club’s events filled, and who turned up.' : 'How your events filled, and who turned up.'
+        }
         actions={
-          series.length > 1 && (
-            <div className="field event-picker">
-              <label htmlFor={pickerId}>Highlight</label>
-              <select id={pickerId} value={highlightId} onChange={(e) => setPicked(e.target.value)}>
-                {series.map((line) => (
-                  <option key={line.id} value={line.id}>
-                    {line.title}
-                  </option>
-                ))}
-              </select>
+          (showClubs || showHighlight) && (
+            <div className="stats-pickers">
+              {showClubs && (
+                <div className="field event-picker">
+                  <label htmlFor={ids.host}>Club</label>
+                  <select
+                    id={ids.host}
+                    value={host}
+                    onChange={(e) => {
+                      setHost(e.target.value);
+                      setPicked(null);
+                    }}
+                  >
+                    <option value="">All clubs</option>
+                    {data.hosts.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {showHighlight && (
+                <div className="field event-picker">
+                  <label htmlFor={ids.picker}>Highlight</label>
+                  <select id={ids.picker} value={highlightId} onChange={(e) => setPicked(e.target.value)}>
+                    {series.map((line) => (
+                      <option key={line.id} value={line.id}>
+                        {line.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           )
         }
@@ -77,7 +122,11 @@ export default function Statistics() {
         empty={
           <Card>
             <Empty title="No statistics yet">
-              <p>Statistics show once your events have registrations.</p>
+              <p>
+                {isAdmin
+                  ? 'Statistics show once events have registrations.'
+                  : 'Statistics show once your events have registrations.'}
+              </p>
             </Empty>
           </Card>
         }
@@ -85,13 +134,25 @@ export default function Statistics() {
         {(body) => (
           <>
             <div className="split-row">
-              <Card title="Registrations by day" subtitle="New registrations each day, one line per event.">
-                <DayLines days={body.byDay.days} series={series} highlightId={highlightId} />
+              <Card
+                title="Registrations by day"
+                subtitle={
+                  festWide
+                    ? 'New registrations each day, every event together.'
+                    : 'New registrations each day, one line per event.'
+                }
+              >
+                <DayLines
+                  days={body.byDay.days}
+                  series={series}
+                  highlightId={highlightId}
+                  othersLabel={isAdmin ? 'Their other events' : undefined}
+                />
               </Card>
               <WhoCame who={body.who} />
             </div>
             <div className="split-row">
-              <ByEvent events={body.byEvent} highlightId={highlightId} />
+              <ByEvent events={body.byEvent} highlightId={highlightId} withClub={festWide} />
               <BusiestHours hours={body.byHour} />
             </div>
           </>
@@ -158,17 +219,18 @@ function Split({ label, parts, total }) {
   );
 }
 
-function ByEvent({ events, highlightId }) {
+function ByEvent({ events, highlightId, withClub }) {
   return (
     <Card
       title="By event"
       subtitle="Sorted by seats filled. Show-up counts passes in slots that have started; a registration without a pass is counted as footfall at its slot's start."
     >
-      <div className="table-scroll">
+      <div className="table-scroll tall-scroll" tabIndex={0} role="region" aria-label="Events by seats filled">
         <table className="by-event">
           <thead>
             <tr>
               <th scope="col">Event</th>
+              {withClub && <th scope="col">Club</th>}
               <th scope="col" className="num">
                 Slots
               </th>
@@ -193,6 +255,7 @@ function ByEvent({ events, highlightId }) {
             {events.map((event) => (
               <tr key={event.id} className={event.id === highlightId ? 'is-highlighted' : undefined}>
                 <th scope="row">{event.title}</th>
+                {withClub && <td>{event.host.name}</td>}
                 <td className="num">{number.format(event.slots)}</td>
                 <td className="num">{number.format(event.seats)}</td>
                 <td className="num">{number.format(event.registered)}</td>
