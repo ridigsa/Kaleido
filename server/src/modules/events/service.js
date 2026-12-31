@@ -669,3 +669,15 @@ export async function attendeeActivity({ user, eventId }) {
   ]);
   return { totals, latest };
 }
+
+/** Statistics across the organiser's events (every event, for an admin). No money: clubs see none. */
+export async function eventStats({ user }) {
+  const hostId = user.role === 'admin' ? null : user.id;
+  const [events, byDay, who, hours] = await Promise.all([
+    repo.statsByEvent(pool, hostId),
+    repo.registrationsByDay(pool, hostId),
+    repo.registrationsByWho(pool, hostId),
+    repo.footfallByHourOfDay(pool, hostId),
+  ]);
+  return { events, byDay, who, hours };
+}

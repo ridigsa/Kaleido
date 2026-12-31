@@ -31,9 +31,11 @@ eventsRouter.use(authenticate);
 
 eventsRouter.get('/', requirePermission('event:read'), controller.listEvents);
 eventsRouter.post('/', requirePermission('event:manage'), controller.createEvent);
-// Before /:id, which would otherwise read "schedule" or "days" as an event id.
+// Before /:id, which would otherwise read "schedule", "days" or "stats" as an event id.
 eventsRouter.get('/schedule', requirePermission('event:register'), controller.mySchedule);
 eventsRouter.get('/days', requirePermission('event:read'), controller.listEventDays);
+// Across the organiser's events (every event, for an admin).
+eventsRouter.get('/stats', requirePermission('event:manage'), controller.eventStats);
 eventsRouter.get('/:id', requirePermission('event:read'), controller.getEvent);
 eventsRouter.patch('/:id', requirePermission('event:manage'), controller.updateEvent);
 // { decision: 'approve' | 'reject', note }   a rejection needs the note

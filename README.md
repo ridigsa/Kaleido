@@ -161,20 +161,20 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Approve / reject event requests | | | | | ✓ | |
 | Browse events, open event pages and posters | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Register for event slots, see my schedule and passes | ✓ | ✓ | | | | |
-| Edit events and posters; once approved, add slots and see footfall and who registered (clubs: their own; admins: all) | | | ✓ | | ✓ | |
+| Edit events and posters; once approved, add slots and see footfall, who registered and event statistics (clubs: their own; admins: all) | | | ✓ | | ✓ | |
 | Look up a pass and issue a new QR (clubs: their own events; admins: all) | | | ✓ | | ✓ | |
 | Check people in at the gate | | | | | ✓ | |
 | Dashboard, users, audit log | | | | | ✓ | |
 
 ## Web app
 
-A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Map, Desk, Requests), and Log out moves to the Profile page. A student's seven tabs fit on a 375 px phone with slightly smaller words.
+A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Map, Desk, Requests, Passes, Stats), and Log out moves to the Profile page. Six or seven tabs (a club's, a student's) fit on a 375 px phone with slightly smaller words.
 
 | Account | Side panel |
 | --- | --- |
 | Student | Events, My schedule, My passes, Wallet, Coupons, Campus map, Profile |
 | Visitor | Events, My passes, Coupons, Transactions, Campus map, Profile |
-| Club or department | My events, Event requests, Registrations and passes, Events, Profile |
+| Club or department | My events, Event requests, Registrations and passes, Event statistics, Events, Profile |
 | Vendor | Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
 | Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
@@ -190,6 +190,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Event requests | `/requests` | Clubs | Pending, approved and rejected counts; a form to request an event (name, type, details, fee, student passes, an optional preferred day and time, and an optional poster, uploaded once the request is in); how it works (apply, an admin approves, book a room); each request with its date and status, the admin's note on a rejection and Book a room once approved; the room bookings still to come. `/manage/new` opens it too |
 | Manage event | `/manage/:id` | Clubs, admins | Where the request stands: an admin approves it here, or turns it down with a note the club then sees. Edit details and upload a poster; once approved, book a room, add, move or remove slots, and see footfall by slot and by hour. The fee is fixed once approved |
 | Registrations and passes | `/registrations` | Clubs | Pick one of your events with slots (a slot running now first). Registrations, passes issued and checked in at the top. Everyone registered, by slot then first name: first name, student ID (or Guest), slot, when they registered, their pass (Ready, Used, Not used once the slot ended, or No pass needed) and when they checked in; chips for each pass state, a slot picker and a search for a first name, student ID or whole pass code; Show more; Download list gives the same rows as a CSV. Beside it, each slot's registrations against its seats, with a note once it is 95% full. Below, the latest registrations and check-ins (refreshed every 15 seconds) and Look up a pass, which can only issue a new QR. `?event=` keeps the pick |
+| Event statistics | `/statistics` | Clubs | Every one of your events with slots, together. Registrations, show-up rate (pass holders in slots that have started who came) and the busiest hour at the top. Registrations by day draws one line per event over the last 30 fest days: the event picked under Highlight (at first the one with the most registrations) in dark green, the others in a light grey behind it, with a dot on its first slot. Arrow keys or the pointer step through the days and read out that day's count and the total for all events; Show as a table lists every day. Beside it, who registered: students and guests, and with a pass or with no pass needed. Below, each event's slots, seats, registered, % filled, checked in and show-up, sorted by % filled, and footfall by hour of the day as bars. No money is shown |
 | Gate check-in | `/gate` | Admins | Checked in today, slots open and pass holders still to come. Check people in by camera or typed code, with a large green or red result and Next person. Beside it, the slots open now (from 3 hours before they start until they end), each with how many of its pass holders are in. Look up a pass by its code to see whose it is and issue a new QR; a pass can't be cancelled |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests (linked from Event requests); admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick one of your approved events, a time (an event's preferred time fills in) and a headcount, see the free rooms, send a request |
@@ -213,6 +214,7 @@ After `npm run seed`, three approved demo events are listed. Open Mic Evening st
 4. Under "Look up a pass", find the code and issue a new QR. The old code now gives "No such pass", and the student's schedule shows the new one.
 5. Sign in as the club, open **My events** and pick Open Mic Evening to see the check-in beside its slots; **Hour by hour** opens the full footfall tables.
 6. Open **Registrations and passes**: the student is listed by first name and student ID, their pass Used, and Latest shows the registration and the check-in. **Download list** saves the same rows as a CSV.
+7. Open **Event statistics**: the registration is on today's point of Open Mic Evening's line and in By event, and the check-in is in Busiest hours. Show-up counts a slot once it has started.
 
 The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
 
@@ -269,6 +271,7 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/bookings/:id/reject` | admin | Reject a pending request (`{ note }`, required) |
 | `POST` | `/api/bookings/:id/cancel` | club (own), admin | Withdraw a pending or approved booking before it starts (`{ reason? }`) |
 | `GET` | `/api/events` | signed in | Events with a slot still to come. `q` (title or host name), `from`, `to`, `show=headliners\|clubs\|departments`, `sort=asc\|desc`, `page`, `pageSize`; organisers add `mine=true` for their own, requests included, and `review=pending\|approved\|rejected` to pick by status; an admin asking `review=pending` without `mine` gets every club's requests, the queue to approve. Only approved events are listed for anyone else. Each event says if it is a `headliner`, its `seatsLeft` in slots still to come, `fillingFast` (a slot at least 80% taken but not full) and `liveNow` (a slot running right now); the host and admins also see its `review` and `seats` (`registered` and `capacity` over all its slots, past ones too) |
+| `GET` | `/api/events/stats` | club, admin | Statistics over the caller's events with slots (an admin's: every event): `totals` (registrations, checked in, show-up %, busiest hour), `byDay` (fest days and each event's new registrations, last 30 days), `who` (students, guests, with a pass, without), `byEvent` (slots, seats, registered, % filled, checked in, show-up over slots that have started, first slot's day) sorted by % filled, and `byHour` (check-ins and passless registrations by hour of the day, from 06:00) |
 | `GET` | `/api/events/days` | signed in | Fest days still to come that have events, with how many each has (two weeks at most) |
 | `POST` | `/api/events` | club, admin | Request an event (see below). It waits for an admin; one an admin creates is approved at once |
 | `POST` | `/api/events/:id/review` | admin | Approve or reject a request: `{ decision: "approve" \| "reject", note }`, the note needed to reject. Final |

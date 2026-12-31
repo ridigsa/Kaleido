@@ -27,6 +27,7 @@ const PAGES = {
   eventRequests: { to: '/requests', label: 'Event requests', short: 'Requests', icon: 'clipboard', permission: 'booking:request' },
   // Who registered for the club's events, and their passes.
   registrations: { to: '/registrations', label: 'Registrations and passes', short: 'Passes', icon: 'list', permission: 'event:manage' },
+  statistics: { to: '/statistics', label: 'Event statistics', short: 'Stats', icon: 'chart', permission: 'event:manage' },
   manageEvents: { to: '/manage', label: 'Manage events', short: 'Manage', icon: 'star', permission: 'event:manage' },
   bookings: { to: '/bookings', label: 'Bookings', icon: 'clipboard', permission: 'booking:read' },
   gate: { to: '/gate', label: 'Gate check-in', short: 'Gate', icon: 'scan', permission: 'checkin:scan' },
@@ -38,7 +39,7 @@ const PAGES = {
 const PANELS = {
   student: ['events', 'schedule', 'passes', 'wallet', 'coupons', 'map', 'profile'],
   visitor: ['events', 'passes', 'coupons', 'transactions', 'map', 'profile'],
-  club: ['myEvents', 'eventRequests', 'registrations', 'events', 'profile'], // the gate is run by the fest admins
+  club: ['myEvents', 'eventRequests', 'registrations', 'statistics', 'events', 'profile'], // the gate is run by the fest admins
   // Stalls are paid outside the app, with paper coupons or by UPI.
   vendor: ['events', 'profile'],
   admin: ['bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],

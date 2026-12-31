@@ -19,7 +19,7 @@ describe('side panel', () => {
     ['student', ['Events', 'My schedule', 'My passes', 'Wallet', 'Coupons', 'Campus map', 'Profile']],
     ['visitor', ['Events', 'My passes', 'Coupons', 'Transactions', 'Campus map', 'Profile']],
     ['dosm', ['Coupon desk', 'Events', 'Profile']],
-    ['club', ['My events', 'Event requests', 'Registrations and passes', 'Events', 'Profile']],
+    ['club', ['My events', 'Event requests', 'Registrations and passes', 'Event statistics', 'Events', 'Profile']],
     ['vendor', ['Events', 'Profile']],
     ['admin', ['Bookings', 'Manage events', 'Gate check-in', 'Users', 'Events', 'Profile']],
   ])('shows a %s only their own pages, in order', async (role, expected) => {

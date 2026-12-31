@@ -4,6 +4,7 @@
 
 import { parseOr400 } from '../../lib/errors.js';
 import { attendeesCsv, attendeesFileName } from './attendees-csv.js';
+import { summariseStats } from './stats.js';
 import * as schemas from './schemas.js';
 import * as service from './service.js';
 
@@ -145,6 +146,10 @@ export async function gateToday(req, res) {
       checkedIn: row.checked_in,
     })),
   });
+}
+
+export async function eventStats(req, res) {
+  res.json(summariseStats(await service.eventStats({ user: req.user })));
 }
 
 // Who registered: first name and student ID only (null for guests), never

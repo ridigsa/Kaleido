@@ -569,6 +569,103 @@ export async function latestAttendeeActivity(db, eventId, limit) {
 }
 
 // ---------------------------------------------------------------------------
+// Statistics across an organiser's events ($1: the host, or null for every event)
+// ---------------------------------------------------------------------------
+
+/**
+ * Per event with slots: slots, seats, registrations, passes checked in, and
+ * for show-up, the passes in slots that have started and how many of those
+ * came. Withdrawn passes count in neither.
+ */
+export async function statsByEvent(db, hostId) {
+  const { rows } = await db.query(
+    `SELECT e.id, e.title,
+            count(*)::int AS slots,
+            sum(s.capacity)::int AS seats,
+            sum(s.registered_count)::int AS registered,
+            min(s.starts_at) AS first_starts_at,
+            sum(p.came)::int AS checked_in,
+            sum(p.due) FILTER (WHERE s.starts_at <= now())::int AS passes_due,
+            sum(p.came) FILTER (WHERE s.starts_at <= now())::int AS came
+       FROM events e
+       JOIN event_slots s ON s.event_id = e.id
+       CROSS JOIN LATERAL (
+         SELECT count(*) AS due,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM check_ins c WHERE c.pass_id = ps.id)) AS came
+           FROM registrations x
+           JOIN passes ps ON ps.registration_id = x.id AND ps.status = 'active'
+          WHERE x.slot_id = s.id
+       ) p
+      WHERE ($1::uuid IS NULL OR e.host_id = $1)
+      GROUP BY e.id, e.title
+      ORDER BY e.title, e.id`,
+    [hostId],
+  );
+  return rows;
+}
+
+/** New registrations per event per day on the campus clock. */
+export async function registrationsByDay(db, hostId) {
+  const { rows } = await db.query(
+    `SELECT s.event_id, to_char(x.created_at AT TIME ZONE '${FEST_TIME_ZONE}', 'YYYY-MM-DD') AS day, count(*)::int AS n
+       FROM registrations x
+       JOIN event_slots s ON s.id = x.slot_id
+       JOIN events e ON e.id = s.event_id
+      WHERE ($1::uuid IS NULL OR e.host_id = $1)
+      GROUP BY 1, 2
+      ORDER BY 2, 1`,
+    [hostId],
+  );
+  return rows;
+}
+
+/** Registrations by who (students or guests) and whether they hold a pass. */
+export async function registrationsByWho(db, hostId) {
+  const { rows } = await db.query(
+    `SELECT count(*) FILTER (WHERE u.role = 'student')::int AS students,
+            count(*) FILTER (WHERE u.role = 'visitor')::int AS guests,
+            count(*) FILTER (WHERE x.with_pass)::int AS with_pass,
+            count(*) FILTER (WHERE NOT x.with_pass)::int AS without_pass
+       FROM registrations x
+       JOIN users u ON u.id = x.user_id
+       JOIN event_slots s ON s.id = x.slot_id
+       JOIN events e ON e.id = s.event_id
+      WHERE ($1::uuid IS NULL OR e.host_id = $1)`,
+    [hostId],
+  );
+  return rows[0];
+}
+
+/**
+ * Footfall by hour of the day on the campus clock, summed over every day:
+ * check-ins at the hour they happened, registrations without a pass at their
+ * slot's start hour (as footfall counts them).
+ */
+export async function footfallByHourOfDay(db, hostId) {
+  const { rows } = await db.query(
+    `SELECT hour, sum(checked_in)::int AS checked_in, sum(without_pass)::int AS without_pass
+       FROM (
+         SELECT extract(hour FROM c.checked_in_at AT TIME ZONE '${FEST_TIME_ZONE}')::int AS hour,
+                count(*) AS checked_in, 0 AS without_pass
+           FROM check_ins c
+           JOIN events e ON e.id = c.event_id
+          WHERE ($1::uuid IS NULL OR e.host_id = $1)
+          GROUP BY 1
+         UNION ALL
+         SELECT extract(hour FROM s.starts_at AT TIME ZONE '${FEST_TIME_ZONE}')::int, 0, count(*)
+           FROM registrations x
+           JOIN event_slots s ON s.id = x.slot_id
+           JOIN events e ON e.id = s.event_id
+          WHERE ($1::uuid IS NULL OR e.host_id = $1) AND NOT x.with_pass
+          GROUP BY 1
+       ) counts
+      GROUP BY hour`,
+    [hostId],
+  );
+  return rows;
+}
+
+// ---------------------------------------------------------------------------
 // Footfall
 // ---------------------------------------------------------------------------
 

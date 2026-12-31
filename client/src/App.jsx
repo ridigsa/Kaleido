@@ -20,6 +20,7 @@ const Bookings = lazy(() => import('./pages/Bookings.jsx'));
 const Desk = lazy(() => import('./pages/Desk.jsx'));
 const Gate = lazy(() => import('./pages/Gate.jsx'));
 const Registrations = lazy(() => import('./pages/Registrations.jsx'));
+const Statistics = lazy(() => import('./pages/Statistics.jsx'));
 const ManageEvent = lazy(() => import('./pages/ManageEvent.jsx'));
 const MyEvents = lazy(() => import('./pages/MyEvents.jsx'));
 const EventRequests = lazy(() => import('./pages/EventRequests.jsx'));
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="coupons" element={<Allowed permission="coupon:buy"><Coupons /></Allowed>} />
         <Route path="desk" element={<Allowed permission="coupon:issue"><Desk /></Allowed>} />
         <Route path="registrations" element={<Allowed permission="event:manage"><Registrations /></Allowed>} />
+        <Route path="statistics" element={<Allowed permission="event:manage"><Statistics /></Allowed>} />
         <Route path="gate" element={<Allowed permission="checkin:scan"><Gate /></Allowed>} />
         <Route path="bookings" element={<Allowed permission="booking:read"><Bookings /></Allowed>} />
         <Route path="bookings/new" element={<Allowed permission="booking:request"><RequestBooking /></Allowed>} />

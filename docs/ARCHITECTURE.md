@@ -304,6 +304,10 @@ Footfall for a slot is the pass holders who checked in plus everyone registered 
 
 `GET /api/events/:id/registrations` gives an event's host and the admins each registration with the attendee's first name (cut from the full name in SQL), their student ID (none for guests), the slot, and where the pass stands: `none` (no pass needed), `ready`, `used` (checked in), `unused` (the slot ended first) or `withdrawn` (only the few passes cancelled before passes stopped being cancellable). The surname, email and balance never leave the database. A search matches the first name or student ID, or a whole pass code, but not a surname, so a search can't confirm one either. Wildcards in it are taken literally (`lib/sql.js`, shared with the wallet's search). The CSV is the same query and filters, capped at 10,000 rows; a name starting with `=`, `+`, `-` or `@` gets a leading apostrophe there, so a spreadsheet shows it rather than running it.
 
+### Event statistics
+
+`GET /api/events/stats` sums a club's events with slots (an admin's covers every event) in four queries and one function (`modules/events/stats.js`) that shapes them. Show-up is the pass holders who checked in over the passes held, counting only slots that have started: a slot still to come has nobody who could have come yet, so counting it would pull the rate down all evening. Registrations without a pass are left out of show-up, since nobody checks them in, but they count as footfall at their slot's start hour, as on the manage page. Days and hours are cut on the campus clock. Hours run from 06:00 to 05:00, so a 01:00 check-in sits after the evening it belongs to, and on a tie the busiest hour is the earlier one in that order. Registrations by day keeps the latest 30 days and fills the days with none, so the lines don't skip. No money is in the reply.
+
 ### The 95% warning
 
 For each slot, organisers see registered/capacity and a warning once `registered × 100 ≥ capacity × 95`, for example "Slot 2 is 57/60 full. Consider booking a bigger room." The comparison is done in whole numbers to avoid rounding. Attendees only see whether a slot is full.
@@ -423,6 +427,10 @@ stateDiagram-v2
 
 The manage page shows footfall as tables with thin bars inside the rows, not a separate chart. The numbers are in the table, so a screen reader or a colour-blind organiser reads the same figures. By hour, each bar has two parts: people checked in (blue) and people registered for slots that need no pass (orange), with a legend in the column header. It refreshes every 30 seconds while the page is open.
 
+### Event statistics
+
+Registrations by day is a hand-drawn SVG line chart (`components/DayLines.jsx`), not a chart library, as with footfall. With several events in one colour each the lines could not be told apart in the brand greens: a palette check found forest and sage too close in lightness and too dull to be two categories, and sage on cream is under 3:1. So the chart highlights one event in the darkest green and draws the rest as thin grey lines behind it, with a legend, an end label and a dot on its first slot; Highlight picks which. The numbers never rest on colour alone: the svg is focusable and arrow keys move a crosshair whose tooltip reads the day aloud, and Show as a table lists every day. The y axis shows whole numbers only. Who came and Busiest hours are figures and table rows with thin bars, like footfall.
+
 ### Tests
 
 Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a small fake API (`client/src/test/fake-api.jsx`) that matches routes like `GET /api/events/:id` and records every call, so tests check what was sent as well as what is shown. The role permissions in the fake come from the server's own `permissions.js`. A separate test draws a pass QR with the same library and settings as My schedule and checks that jsqr reads back the exact token.
@@ -495,13 +503,15 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | A six-character typed code under the desk QR, changing every minute, with the last one still accepted | It covers a refused permission or a broken camera, as the typed pass code does at the gate. Typing takes longer than scanning, so it lives longer than the QR, and the one just replaced still counts. It is an HMAC of the desk and the minute, so nothing is stored, and the server tries each working desk's current and last code. |
 | Collecting is a dialog over the Coupons page, opened from the waiting order | The buyer is standing at the desk; one press opens the camera for that order, and the result stays until Done, like the gate's result card. |
 | Closed and ended offers fold away on the desk | They pile up over a fest; the open ones are what DoSM works with. |
-| Seven phone tabs keep their words and shrink them slightly | "Schedule" and "Coupons" are clearer than further abbreviations, and at 0.62 rem they fit the 47 px a tab gets on a 375 px phone. |
+| Six or seven phone tabs keep their words and shrink them slightly | "Schedule" and "Coupons" are clearer than further abbreviations, and at 0.62 rem they fit the 47 to 55 px a tab gets on a 375 px phone. |
 | Money in and out differ by sign and weight, not red and green | Red stays for errors, and the sign reads the same for colour-blind people and screen readers. |
 | My events opens the picked event under its tiles, with the event in the URL (`?event=`) | A club checks and changes several events in a sitting; staying on one page keeps the others in view, and the URL keeps the back button and shared links working. The full page at `/manage/:id` stays for details, the admin's decision and the hour-by-hour footfall. |
 | Event requests holds the form, the requests and the club's coming room bookings on one page | Applying, waiting and booking are one flow for a club; seeing where each request stands next to the form answers "did it go through?" without a second page. The panel's separate Room bookings tab went, since this page links to the full list. |
 | A request's poster uploads after the request is in, and a failed upload doesn't undo it | The poster endpoint needs the event, and a request is worth keeping without one; the page says the poster failed so it can be added from My events. |
 | Organisers see attendees by first name and student ID only | It is enough to tell two people of the same name apart at the door, and it keeps what Profile promises attendees. The admins at the gate see the full name to check a pass is its holder's. |
 | Registrations page by event, with the list paged and the CSV unpaged | An organiser works one event at a time. Paging keeps a 1,000-seat event quick on a phone; the download is for a spreadsheet, so it takes every matching row at once. |
+| Show-up counts only passes in slots that have started | A registration without a pass has nothing to scan, so it can't be counted as missing; a slot still to come would read as everyone missing. |
+| Statistics highlight one event at a time instead of a colour per event | The brand greens don't make a set of distinct series colours, and adding non-brand colours would clash with the rest of the app. One dark line on grey context reads at once, and the table and keyboard readout carry every number. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
 ## Known limits

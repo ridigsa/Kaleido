@@ -217,7 +217,7 @@ function ByHour({ hours }) {
   );
 }
 
-function HourBar({ hour, busiest }) {
+export function HourBar({ hour, busiest }) {
   // Two parts share a 2px gap, so each gives up 1px of its width to it.
   const both = hour.checkedIn > 0 && hour.registeredWithoutPass > 0;
   const share = (value) => (both ? `calc(${(value / busiest) * 100}% - 1px)` : `${(value / busiest) * 100}%`);
