@@ -338,6 +338,12 @@ A stall row is made the first time its vendor opens the page, and a trigger lets
 
 Students and guests see every stall of an active vendor account at `GET /api/stalls`: the stall's details, its hours for today and the fest days it has set, and only the items it marks available. The owner's name and email are not in it. The list comes in four queries whatever the number of stalls (stalls, items, hours, fest days), grouped in the service, and is sorted by name with the plain `C` collation so its order is the same on every database.
 
+## Admin pages
+
+The admin pages live in `server/src/modules/admin/`, with the same layers as events and stalls; the account list moved there from `routes/admin.js`. Each route asks for its own permission (`dashboard:view` for Home, `user:manage` for Users), all of them admin-only.
+
+`GET /api/admin/home` is the day at a glance, cut on the campus clock: every slot starting today with its counts, how many slots are under way, today's check-ins and their hours, the event requests and room bookings waiting with the oldest of each, and the money that moved today by kind. Its five queries run side by side. A transaction's amount is the sum of its credits, so a top-up, an event fee and a coupon order each count once. Check-in hours run from the first check-in to the current hour with the quiet hours as 0, so the bars read as a timeline. The list of slots is not capped: a fest day has tens of slots, and the card scrolls if there are more.
+
 ## Running it: ids, logs, retries, probes and shutdown
 
 ```mermaid
@@ -539,6 +545,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Show-up counts only passes in slots that have started | A registration without a pass has nothing to scan, so it can't be counted as missing; a slot still to come would read as everyone missing. |
 | A stall's hours are set per fest day, not as one daily time | Stalls keep different hours on the opening day, a headliner night or the last day. Fest days come from the event schedule, so there is no separate fest calendar to keep in step. |
 | A student's eight phone tabs keep their words, smaller still | Stalls made eight tabs, about 41 px each on a 375 px phone. "My passes" says Passes there, and from eight tabs the words drop to 0.57 rem, so Schedule and Coupons fit whole instead of trailing off. |
+| Admins land on Home, everyone else on Events | An admin's first question on a fest day is what is on and what needs them; attendees and organisers come for the events. |
 | A stall marks an item unavailable rather than removing it | A dish that runs out comes back the next day; the switch keeps its price and place in the list. |
 | Statistics highlight one event at a time instead of a colour per event | The brand greens don't make a set of distinct series colours, and adding non-brand colours would clash with the rest of the app. One dark line on grey context reads at once, and the table and keyboard readout carry every number. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |

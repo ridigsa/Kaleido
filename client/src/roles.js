@@ -7,12 +7,14 @@ export const ROLE_LABELS = {
   coupon_desk: 'Coupon desk',
 };
 
+/** The page someone lands on after signing in: Home for admins, Events for everyone else. */
+export const landingFor = (user) => (user.role === 'admin' ? '/home' : '/events');
+
 // Clubs and departments share the club role; org_type tells them apart.
 export function roleLabel(user) {
   if (user.role === 'club' && user.orgType === 'department') return 'Department';
   return ROLE_LABELS[user.role] ?? user.role;
 }
-
 
 // One-click sign-in buttons on the login page. Shown in development, or in a
 // build made with VITE_DEMO_LOGINS=true for the live demo. These match the

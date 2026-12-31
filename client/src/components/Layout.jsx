@@ -12,6 +12,7 @@ import { Loading } from './States.jsx';
 // well as the role lists below, so a page never shows to someone the server
 // would turn away.
 const PAGES = {
+  home: { to: '/home', label: 'Home', icon: 'home', permission: 'dashboard:view' },
   events: { to: '/events', label: 'Events', icon: 'calendar', permission: 'event:read' },
   schedule: { to: '/schedule', label: 'My schedule', short: 'Schedule', icon: 'clock', permission: 'event:register' },
   passes: { to: '/passes', label: 'My passes', short: 'Passes', icon: 'ticket', permission: 'event:register' },
@@ -24,10 +25,28 @@ const PAGES = {
   transactions: { to: '/wallet', label: 'Transactions', short: 'Wallet', icon: 'receipt', permission: 'wallet:use' },
   myEvents: { to: '/manage', label: 'My events', icon: 'star', permission: 'event:manage' },
   // Asking to host an event, and the room bookings that follow approval.
-  eventRequests: { to: '/requests', label: 'Event requests', short: 'Requests', icon: 'clipboard', permission: 'booking:request' },
+  eventRequests: {
+    to: '/requests',
+    label: 'Event requests',
+    short: 'Requests',
+    icon: 'clipboard',
+    permission: 'booking:request',
+  },
   // Who registered for the club's events, and their passes.
-  registrations: { to: '/registrations', label: 'Registrations and passes', short: 'Passes', icon: 'list', permission: 'event:manage' },
-  statistics: { to: '/statistics', label: 'Event statistics', short: 'Stats', icon: 'chart', permission: 'event:manage' },
+  registrations: {
+    to: '/registrations',
+    label: 'Registrations and passes',
+    short: 'Passes',
+    icon: 'list',
+    permission: 'event:manage',
+  },
+  statistics: {
+    to: '/statistics',
+    label: 'Event statistics',
+    short: 'Stats',
+    icon: 'chart',
+    permission: 'event:manage',
+  },
   manageEvents: { to: '/manage', label: 'Manage events', short: 'Manage', icon: 'star', permission: 'event:manage' },
   bookings: { to: '/bookings', label: 'Bookings', icon: 'clipboard', permission: 'booking:read' },
   gate: { to: '/gate', label: 'Gate check-in', short: 'Gate', icon: 'scan', permission: 'checkin:scan' },
@@ -44,7 +63,8 @@ const PANELS = {
   club: ['myEvents', 'eventRequests', 'registrations', 'statistics', 'events', 'profile'], // the gate is run by the fest admins
   // Stalls are paid outside the app, with paper coupons or by UPI.
   vendor: ['stall', 'events', 'profile'],
-  admin: ['bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],
+  // Admins work on a laptop, so their longer panel has no phone layout of its own.
+  admin: ['home', 'bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],
   coupon_desk: ['desk', 'events', 'profile'],
 };
 const DEFAULT_PANEL = ['events', 'profile'];

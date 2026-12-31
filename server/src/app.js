@@ -6,7 +6,7 @@ import { query } from './db.js';
 import { logger } from './lib/logger.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
-import { adminRouter } from './routes/admin.js';
+import { adminRouter } from './modules/admin/routes.js';
 import { walletRouter } from './routes/wallet.js';
 import { roomsRouter } from './routes/rooms.js';
 import { bookingsRouter } from './routes/bookings.js';

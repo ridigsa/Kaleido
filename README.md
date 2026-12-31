@@ -15,7 +15,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
 | 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
 | 7. Event pages | Event list and page, my schedule with pass QR, room bookings, organiser forms, footfall, gate screen | Done |
-| 8. Wallet and admin pages | Top-up screen, admin dashboard | In progress: wallet page done |
+| 8. Wallet and admin pages | Top-up screen; admin Home, Rooms, Users, Money, statistics for every club, Audit log, Announcements | In progress: wallet page and admin Home done |
 
 ## Quick start
 
@@ -173,7 +173,7 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 
 ## Web app
 
-A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Passes, Map, Desk, Requests, Stats, Stall), and Log out moves to the Profile page. Six or seven tabs (a club's, a visitor's) fit on a 375 px phone with slightly smaller words, and a student's eight with smaller ones still.
+A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Passes, Map, Desk, Requests, Stats, Stall), and Log out moves to the Profile page. Six or seven tabs (a club's, a visitor's) fit on a 375 px phone with slightly smaller words, and a student's eight with smaller ones still. Admins work on a laptop, so their longer panel has no phone layout of its own. Admins land on Home after signing in; everyone else lands on Events.
 
 | Account | Side panel |
 | --- | --- |
@@ -182,12 +182,13 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 | Club or department | My events, Event requests, Registrations and passes, Event statistics, Events, Profile |
 | Vendor | Stall profile, Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
-| Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
+| Admin | Home, Bookings, Manage events, Gate check-in, Users, Events, Profile |
 
 The top bar shows today's date on the campus clock, a dark-mode switch and the signed-in person, which links to Profile. Dark mode follows the system setting until it is switched; the choice is kept in the browser. The look comes from five greens (`#0F2A1D`, `#375534`, `#6B9071`, `#AEC3B0`, `#E3EED4`) on an ombre background, set as colour tokens at the top of `client/src/styles.css`.
 
 | Page | Path | Who | What it does |
 | --- | --- | --- | --- |
+| Home | `/home` | Admins | Where admins land. Live now (slots under way), checked in today and how many event requests and room bookings wait for a decision. Today's events: every slot starting today in time order, with the event and club, the room, registered out of seats and passes checked in (No passes for a slot that needs none); slots under way are marked Live and finished ones fade, and a long day scrolls inside the card. Waiting for you: how many requests and bookings wait and how long the oldest has, with links to Manage events and Bookings. Check-ins by hour at every gate today, and the money that moved today: topped up, event fees and coupons sold. Refreshes every minute |
 | Events | `/events` | Everyone | Search, chips for each fest day still to come and for the kind (headliners, clubs, departments), and a switch to group by club. Headliners (a slot in the main auditorium or on the library lawn) get their own row first. Each tile shows seats left, Filling fast or Full. A click opens the event in a drawer to register; the filters and the open event are kept in the URL |
 | Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot. For a paid event the fee is shown as paid from the wallet, and Register asks once more ("Pay ₹150 and register") before any money moves; too little balance links to the wallet. Organisers see registered/capacity and the 95% warning |
 | My schedule | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used or Ended (or Withdrawn, for the few passes cancelled before passes stopped being cancellable). A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
@@ -262,6 +263,7 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/auth/me` | signed in | Current user (including `mustChangePassword`, a student's `studentId` and a club's `facultyAdviser`) and their permissions. There is no endpoint to change these details |
 | `POST` | `/api/auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ token, user, permissions }`. Signs out every other device |
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
+| `GET` | `/api/admin/home` | admin | Today on the campus clock: `liveNow`, `checkedInToday`, every slot starting today with its event, host, room, seats, registered, passes and check-ins and whether it is `live`; `checkInsByHour` from the first check-in to the current hour; event requests and bookings `waiting`, with the oldest of each; and `moneyToday` (top-ups, event fees, coupons sold) |
 | `GET` | `/api/admin/users` | admin | All users with wallet balances |
 | `GET` | `/api/wallet` | student, visitor | Own balance, spending by category (`events`, `coupons`) and number of top-ups |
 | `GET` | `/api/wallet/transactions` | student, visitor | Own history, newest first: `?filter=all\|topups\|events\|coupons&q=&before=&limit=`. Each line is signed (+ in, − out) and names what it paid for: the event or the coupon |

@@ -610,6 +610,16 @@ th[scope='row'] { font-weight: 600; color: var(--text); text-transform: none; le
 .busiest-hours { width: 100%; }
 .busiest-hours .bar-col { width: 55%; vertical-align: middle; }
 
+/* Home (admins) */
+.waiting-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.waiting-list li { padding: 0.8rem 0.95rem; border-radius: 18px; background: var(--soft-fill); }
+.waiting-list p { margin: 0 0 0.25rem; }
+.waiting-count strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; margin-right: 0.2rem; }
+.money-today { display: grid; gap: 0.75rem; margin: 0; }
+.todays-events .tag { margin-top: 0.3rem; }
+.todays-scroll { max-height: 34rem; overflow-y: auto; }
+.todays-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
+
 /* Gate */
 .scanner { display: grid; gap: 0.5rem; justify-items: center; }
 .scanner-video { width: 100%; max-width: 420px; aspect-ratio: 1; object-fit: cover; border-radius: 20px; background: var(--forest); }
