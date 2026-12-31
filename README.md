@@ -161,7 +161,7 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Approve / reject event requests | | | | | ✓ | |
 | Browse events, open event pages and posters | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Register for event slots, see my schedule and passes | ✓ | ✓ | | | | |
-| Edit events and posters; once approved, add slots and see footfall (clubs: their own; admins: all) | | | ✓ | | ✓ | |
+| Edit events and posters; once approved, add slots and see footfall and who registered (clubs: their own; admins: all) | | | ✓ | | ✓ | |
 | Look up a pass and issue a new QR (clubs: their own events; admins: all) | | | ✓ | | ✓ | |
 | Check people in at the gate | | | | | ✓ | |
 | Dashboard, users, audit log | | | | | ✓ | |
@@ -174,7 +174,7 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 | --- | --- |
 | Student | Events, My schedule, My passes, Wallet, Coupons, Campus map, Profile |
 | Visitor | Events, My passes, Coupons, Transactions, Campus map, Profile |
-| Club or department | My events, Event requests, Events, Profile |
+| Club or department | My events, Event requests, Registrations and passes, Events, Profile |
 | Vendor | Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
 | Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
@@ -189,6 +189,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | My events / Manage events | `/manage` | Clubs, admins | Live now, seats filled and registrations across the club's events. Each event is a tile with its poster, date, room and where it is: Waiting for approval, Not approved, Draft (approved, no slots), Published, Live or Done. Picking a tile opens it below (`?event=` in the URL): description, poster upload, a table of slots (time, room, capacity, registered, Edit, Remove) with Add a slot, and beside it each slot's check-ins against registrations with the 95% full notes. A Mine / All clubs switch shows every club's upcoming events, read-only. Admins see the requests waiting for them first, then every upcoming event, and manage any of them the same way |
 | Event requests | `/requests` | Clubs | Pending, approved and rejected counts; a form to request an event (name, type, details, fee, student passes, an optional preferred day and time, and an optional poster, uploaded once the request is in); how it works (apply, an admin approves, book a room); each request with its date and status, the admin's note on a rejection and Book a room once approved; the room bookings still to come. `/manage/new` opens it too |
 | Manage event | `/manage/:id` | Clubs, admins | Where the request stands: an admin approves it here, or turns it down with a note the club then sees. Edit details and upload a poster; once approved, book a room, add, move or remove slots, and see footfall by slot and by hour. The fee is fixed once approved |
+| Registrations and passes | `/registrations` | Clubs | Pick one of your events with slots (a slot running now first). Registrations, passes issued and checked in at the top. Everyone registered, by slot then first name: first name, student ID (or Guest), slot, when they registered, their pass (Ready, Used, Not used once the slot ended, or No pass needed) and when they checked in; chips for each pass state, a slot picker and a search for a first name, student ID or whole pass code; Show more; Download list gives the same rows as a CSV. Beside it, each slot's registrations against its seats, with a note once it is 95% full. Below, the latest registrations and check-ins (refreshed every 15 seconds) and Look up a pass, which can only issue a new QR. `?event=` keeps the pick |
 | Gate check-in | `/gate` | Admins | Checked in today, slots open and pass holders still to come. Check people in by camera or typed code, with a large green or red result and Next person. Beside it, the slots open now (from 3 hours before they start until they end), each with how many of its pass holders are in. Look up a pass by its code to see whose it is and issue a new QR; a pass can't be cancelled |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests (linked from Event requests); admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick one of your approved events, a time (an event's preferred time fills in) and a headcount, see the free rooms, send a request |
@@ -211,6 +212,7 @@ After `npm run seed`, three approved demo events are listed. Open Mic Evening st
 3. Type the same code again. The card turns red and says when the pass was already used.
 4. Under "Look up a pass", find the code and issue a new QR. The old code now gives "No such pass", and the student's schedule shows the new one.
 5. Sign in as the club, open **My events** and pick Open Mic Evening to see the check-in beside its slots; **Hour by hour** opens the full footfall tables.
+6. Open **Registrations and passes**: the student is listed by first name and student ID, their pass Used, and Latest shows the registration and the check-in. **Download list** saves the same rows as a CSV.
 
 The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
 
@@ -279,6 +281,9 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `DELETE` | `/api/events/:id/slots/:slotId` | host, admin | Remove a slot nobody has registered for |
 | `POST` | `/api/events/:id/slots/:slotId/register` | student, visitor | Register; for a paid event the fee comes out of the wallet in the same transaction. The response carries `feePaise` and the pass QR when there is one |
 | `GET` | `/api/events/:id/footfall` | host, admin | Footfall per slot and per hour |
+| `GET` | `/api/events/:id/registrations` | host, admin | Who registered: first name, student ID (null for guests), slot, registered at, pass (`ready`, `used`, `unused`, `none`) and first check-in. `?slotId=`, `?pass=`, `?q=` (first name or student ID, or a whole pass code), `?page=`, `?pageSize=` (up to 200); returns `total` and `nextPage` |
+| `GET` | `/api/events/:id/registrations.csv` | host, admin | The same rows (same filters) as a CSV, times on the campus clock |
+| `GET` | `/api/events/:id/activity` | host, admin | Registrations, passes held and passes checked in, and the 10 newest registrations and check-ins |
 | `GET` | `/api/passes/:id` | the holder | My pass with its QR token |
 | `GET` | `/api/passes/lookup?code=` | host, admin | Find a pass by the code under its QR. Admins get the holder's full name; the host gets their first name and student ID |
 | `POST` | `/api/passes/:id/reissue` | host, admin | New QR and code; the old ones stop working |

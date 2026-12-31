@@ -626,12 +626,46 @@ function settle(outcome) {
 // ---------------------------------------------------------------------------
 
 /** Footfall = pass holders who checked in + people registered without a pass. */
-export async function footfall({ user, eventId }) {
+// The event, if the user hosts it or is an admin.
+async function organisersEvent(user, eventId, what) {
   const event = await repo.findEvent(pool, eventId);
   if (!event) throw eventNotFound();
   if (!canManage(user, event.host_id)) {
-    throw new ForbiddenError('Only the organiser and admins can see footfall', { code: 'not_event_host' });
+    throw new ForbiddenError(`Only the organiser and admins can see ${what}`, { code: 'not_event_host' });
   }
+  return event;
+}
+
+export async function footfall({ user, eventId }) {
+  const event = await organisersEvent(user, eventId, 'footfall');
   const [slots, hours] = await Promise.all([repo.footfallBySlot(pool, eventId), repo.footfallByHour(pool, eventId)]);
   return { event, slots, hours };
+}
+
+// ---------------------------------------------------------------------------
+// Who registered (the organiser's view: first name and student ID only)
+// ---------------------------------------------------------------------------
+
+const LATEST_ACTIVITY = 10;
+
+/** One page of an event's registrations with their passes, for its host and admins. */
+export async function listAttendees({ user, eventId, filters, page, pageSize }) {
+  await organisersEvent(user, eventId, 'who registered');
+  return repo.listAttendees(pool, eventId, filters, { limit: pageSize, offset: (page - 1) * pageSize });
+}
+
+/** Every matching registration, for the organiser's download. */
+export async function attendeesForDownload({ user, eventId, filters, cap }) {
+  const event = await organisersEvent(user, eventId, 'who registered');
+  return { event, rows: await repo.allAttendees(pool, eventId, filters, cap) };
+}
+
+/** The event's registration and check-in totals, and the newest of each. */
+export async function attendeeActivity({ user, eventId }) {
+  await organisersEvent(user, eventId, 'who registered');
+  const [totals, latest] = await Promise.all([
+    repo.attendeeTotals(pool, eventId),
+    repo.latestAttendeeActivity(pool, eventId, LATEST_ACTIVITY),
+  ]);
+  return { totals, latest };
 }

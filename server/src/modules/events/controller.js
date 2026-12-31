@@ -3,6 +3,7 @@
 // for one, never do.
 
 import { parseOr400 } from '../../lib/errors.js';
+import { attendeesCsv, attendeesFileName } from './attendees-csv.js';
 import * as schemas from './schemas.js';
 import * as service from './service.js';
 
@@ -144,6 +145,62 @@ export async function gateToday(req, res) {
       checkedIn: row.checked_in,
     })),
   });
+}
+
+// Who registered: first name and student ID only (null for guests), never
+// the surname, email or balance.
+export async function listAttendees(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const { page, pageSize, ...filters } = parseOr400(schemas.attendeesQuery, req.query);
+  const { rows, total } = await service.listAttendees({ user: req.user, eventId: id, filters, page, pageSize });
+  res.json({
+    registrations: rows.map(toAttendee),
+    total,
+    page,
+    pageSize,
+    nextPage: page * pageSize < total ? page + 1 : null,
+  });
+}
+
+export async function downloadAttendees(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const filters = parseOr400(schemas.attendeesDownloadQuery, req.query);
+  const { event, rows } = await service.attendeesForDownload({
+    user: req.user,
+    eventId: id,
+    filters,
+    cap: schemas.ATTENDEE_LIMITS.download,
+  });
+  res.attachment(attendeesFileName(event.title)).type('text/csv; charset=utf-8').send(attendeesCsv(rows));
+}
+
+export async function attendeeActivity(req, res) {
+  const { id } = parseOr400(schemas.eventParams, req.params);
+  const { totals, latest } = await service.attendeeActivity({ user: req.user, eventId: id });
+  res.json({
+    totals: { registrations: totals.registrations, passes: totals.passes, checkedIn: totals.checked_in },
+    latest: latest.map((row) => ({
+      kind: row.kind === 'checked_in' ? 'checkedIn' : 'registered',
+      at: row.at,
+      registrationId: row.registration_id,
+      firstName: row.first_name,
+      studentId: row.student_id,
+      slot: { id: row.slot_id, startsAt: row.starts_at, endsAt: row.ends_at },
+    })),
+  });
+}
+
+function toAttendee(row) {
+  return {
+    id: row.id,
+    firstName: row.first_name,
+    studentId: row.student_id,
+    role: row.role,
+    slot: { id: row.slot_id, startsAt: row.starts_at, endsAt: row.ends_at },
+    registeredAt: row.registered_at,
+    pass: row.pass_state,
+    checkedInAt: row.checked_in_at,
+  };
 }
 
 export async function footfall(req, res) {

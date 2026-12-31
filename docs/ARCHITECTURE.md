@@ -300,6 +300,10 @@ sequenceDiagram
 
 Footfall for a slot is the pass holders who checked in plus everyone registered without a pass, who are counted as attending. By hour, check-ins count at the hour they happened and passless registrations count at their slot's start hour. Both numbers are returned, so the total can be explained. Hours are cut on the campus clock: IST is UTC+5:30, so UTC hours would split every bucket at half past. Only the hosting organiser and admins can see footfall.
 
+### Who registered
+
+`GET /api/events/:id/registrations` gives an event's host and the admins each registration with the attendee's first name (cut from the full name in SQL), their student ID (none for guests), the slot, and where the pass stands: `none` (no pass needed), `ready`, `used` (checked in), `unused` (the slot ended first) or `withdrawn` (only the few passes cancelled before passes stopped being cancellable). The surname, email and balance never leave the database. A search matches the first name or student ID, or a whole pass code, but not a surname, so a search can't confirm one either. Wildcards in it are taken literally (`lib/sql.js`, shared with the wallet's search). The CSV is the same query and filters, capped at 10,000 rows; a name starting with `=`, `+`, `-` or `@` gets a leading apostrophe there, so a spreadsheet shows it rather than running it.
+
 ### The 95% warning
 
 For each slot, organisers see registered/capacity and a warning once `registered × 100 ≥ capacity × 95`, for example "Slot 2 is 57/60 full. Consider booking a bigger room." The comparison is done in whole numbers to avoid rounding. Attendees only see whether a slot is full.
@@ -496,6 +500,8 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | My events opens the picked event under its tiles, with the event in the URL (`?event=`) | A club checks and changes several events in a sitting; staying on one page keeps the others in view, and the URL keeps the back button and shared links working. The full page at `/manage/:id` stays for details, the admin's decision and the hour-by-hour footfall. |
 | Event requests holds the form, the requests and the club's coming room bookings on one page | Applying, waiting and booking are one flow for a club; seeing where each request stands next to the form answers "did it go through?" without a second page. The panel's separate Room bookings tab went, since this page links to the full list. |
 | A request's poster uploads after the request is in, and a failed upload doesn't undo it | The poster endpoint needs the event, and a request is worth keeping without one; the page says the poster failed so it can be added from My events. |
+| Organisers see attendees by first name and student ID only | It is enough to tell two people of the same name apart at the door, and it keeps what Profile promises attendees. The admins at the gate see the full name to check a pass is its holder's. |
+| Registrations page by event, with the list paged and the CSV unpaged | An organiser works one event at a time. Paging keeps a 1,000-seat event quick on a phone; the download is for a spreadsheet, so it takes every matching row at once. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
 
 ## Known limits

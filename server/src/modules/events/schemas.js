@@ -98,12 +98,16 @@ export const updateSlotBody = z
 
 // Codes are shown as XXXXX-XXXXX; accept them typed in any case, with or
 // without the dash.
+const PASS_CODE_SHAPE = /^[0-9A-F]{5}-?[0-9A-F]{5}$/i;
+const toPassCode = (code) => {
+  const upper = code.toUpperCase();
+  return upper.includes('-') ? upper : `${upper.slice(0, 5)}-${upper.slice(5)}`;
+};
 const passCode = z
   .string()
   .trim()
-  .toUpperCase()
-  .regex(/^[0-9A-F]{5}-?[0-9A-F]{5}$/, 'A pass code is 10 letters and digits, like 3F9A2-7C41B')
-  .transform((code) => (code.includes('-') ? code : `${code.slice(0, 5)}-${code.slice(5)}`));
+  .regex(PASS_CODE_SHAPE, 'A pass code is 10 letters and digits, like 3F9A2-7C41B')
+  .transform(toPassCode);
 
 // The gate's name is optional: the fest runs one gate desk, so it defaults.
 const gate = z.string().trim().min(1).max(80).default('Main gate');
@@ -115,3 +119,29 @@ export const checkInBody = z.object({ token: z.string().min(1).max(300), gate })
 export const checkInByCodeBody = z.object({ code: passCode, gate }).strict();
 
 export const gateTodayQuery = z.object({ eventId: z.uuid().optional() }).strict();
+
+// Who registered for an event, for its organisers. `pass` narrows by where
+// the pass stands; `q` matches a first name or student ID, or a whole pass code.
+export const ATTENDEE_PASS_FILTERS = Object.freeze(['all', 'ready', 'used', 'unused', 'none']);
+export const ATTENDEE_LIMITS = Object.freeze({ pageSize: 50, maxPageSize: 200, download: 10_000 });
+
+const attendeeFilters = {
+  slotId: z.uuid().optional(),
+  pass: z.enum(ATTENDEE_PASS_FILTERS).default('all'),
+  q: z.string().trim().max(80).optional(),
+};
+const withSearch = ({ q, ...filters }) => ({
+  ...filters,
+  search: q || undefined,
+  passCode: q && PASS_CODE_SHAPE.test(q) ? toPassCode(q) : undefined,
+});
+
+export const attendeesQuery = z
+  .object({
+    ...attendeeFilters,
+    page: z.coerce.number().int().min(1).max(1000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(ATTENDEE_LIMITS.maxPageSize).default(ATTENDEE_LIMITS.pageSize),
+  })
+  .strict()
+  .transform(withSearch);
+export const attendeesDownloadQuery = z.object(attendeeFilters).strict().transform(withSearch);

@@ -41,6 +41,10 @@ eventsRouter.post('/:id/review', requirePermission('event:review'), controller.r
 eventsRouter.get('/:id/poster', requirePermission('event:read'), controller.getPoster);
 eventsRouter.put('/:id/poster', requirePermission('event:manage'), posterBody, controller.savePoster);
 eventsRouter.get('/:id/footfall', requirePermission('event:manage'), controller.footfall);
+// Who registered, for the event's host and admins: a page at a time, as a CSV, and the latest.
+eventsRouter.get('/:id/registrations', requirePermission('event:manage'), controller.listAttendees);
+eventsRouter.get('/:id/registrations.csv', requirePermission('event:manage'), controller.downloadAttendees);
+eventsRouter.get('/:id/activity', requirePermission('event:manage'), controller.attendeeActivity);
 eventsRouter.post('/:id/slots', requirePermission('event:manage'), controller.addSlot);
 eventsRouter.patch('/:id/slots/:slotId', requirePermission('event:manage'), controller.updateSlot);
 eventsRouter.delete('/:id/slots/:slotId', requirePermission('event:manage'), controller.removeSlot);

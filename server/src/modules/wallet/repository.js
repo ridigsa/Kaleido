@@ -1,6 +1,8 @@
 // SQL for reading a wallet and its history. Every function takes `db`: the
 // pool for a single statement, or a transaction client.
 
+import { escapeLike } from '../../lib/sql.js';
+
 export async function findWalletOfOwner(db, ownerId) {
   const { rows } = await db.query('SELECT id, balance_paise, status FROM wallets WHERE owner_id = $1', [ownerId]);
   return rows[0] ?? null;
@@ -51,9 +53,4 @@ export async function listEntries(db, { walletId, kinds, search, before, limit }
     [walletId, kinds ?? null, before ?? null, search ? `%${escapeLike(search)}%` : null, limit],
   );
   return rows;
-}
-
-// A search for "100%" should find a literal "100%", not everything.
-function escapeLike(text) {
-  return text.replace(/[\\%_]/g, (c) => `\\${c}`);
 }

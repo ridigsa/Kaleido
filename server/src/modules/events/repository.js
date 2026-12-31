@@ -1,6 +1,8 @@
 // SQL for events, slots, registrations, passes and check-ins. Every function
 // takes `db`: the pool for a single statement, or a transaction client.
 
+import { escapeLike } from '../../lib/sql.js';
+
 const FEST_TIME_ZONE = 'Asia/Kolkata';
 
 // ---------------------------------------------------------------------------
@@ -89,11 +91,6 @@ export async function listEventDays(db, { limit }) {
     [limit],
   );
   return rows;
-}
-
-// Makes the user's text match literally inside an ILIKE pattern.
-function escapeLike(text) {
-  return text.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
 /** The event with its host and poster, or null. `lock` is 'UPDATE' or 'SHARE'. */
@@ -457,6 +454,118 @@ export async function findTodaysCheckIn(db, passId, eventId) {
     [passId, eventId],
   );
   return rows[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Who registered (the organiser's view)
+// ---------------------------------------------------------------------------
+
+// One row per registration for an event, with the attendee's first name and
+// student ID only, and where their pass stands: no pass needed (none), ready,
+// used (checked in), not used (the slot ended first) or, for the few passes
+// withdrawn before passes stopped being cancellable, withdrawn.
+const ATTENDEE_ROWS = `
+  SELECT x.id, x.created_at AS registered_at,
+         split_part(btrim(u.full_name), ' ', 1) AS first_name, u.student_id, u.role::text AS role,
+         s.id AS slot_id, s.starts_at, s.ends_at,
+         p.code AS pass_code, ci.checked_in_at,
+         CASE WHEN p.id IS NULL THEN 'none'
+              WHEN p.status = 'revoked' THEN 'withdrawn'
+              WHEN ci.checked_in_at IS NOT NULL THEN 'used'
+              WHEN s.ends_at <= now() THEN 'unused'
+              ELSE 'ready' END AS pass_state
+    FROM registrations x
+    JOIN event_slots s ON s.id = x.slot_id
+    JOIN users u ON u.id = x.user_id
+    LEFT JOIN passes p ON p.registration_id = x.id
+    LEFT JOIN LATERAL (
+      SELECT min(c.checked_in_at) AS checked_in_at FROM check_ins c WHERE c.pass_id = p.id
+    ) ci ON true
+   WHERE s.event_id = $1`;
+
+// A search matches the first name or student ID anywhere, or a whole pass code.
+const ATTENDEE_FILTER = `
+  WHERE ($2::uuid IS NULL OR slot_id = $2)
+    AND ($3::text IS NULL OR pass_state = $3)
+    AND ($4::text IS NULL OR first_name ILIKE $4 OR student_id ILIKE $4 OR pass_code = $5::text)`;
+
+function attendeeParams(eventId, { slotId, pass, search, passCode }) {
+  return [
+    eventId,
+    slotId ?? null,
+    pass && pass !== 'all' ? pass : null,
+    search ? `%${escapeLike(search)}%` : null,
+    passCode ?? null,
+  ];
+}
+
+const ATTENDEE_ORDER = 'ORDER BY starts_at, lower(first_name), registered_at, id';
+
+/** One page of an event's registrations, by slot then first name, and how many match in all. */
+export async function listAttendees(db, eventId, filters, { limit, offset }) {
+  const params = attendeeParams(eventId, filters);
+  const [page, count] = await Promise.all([
+    db.query(`WITH a AS (${ATTENDEE_ROWS}) SELECT * FROM a ${ATTENDEE_FILTER} ${ATTENDEE_ORDER} LIMIT $6 OFFSET $7`, [
+      ...params,
+      limit,
+      offset,
+    ]),
+    db.query(`WITH a AS (${ATTENDEE_ROWS}) SELECT count(*)::int AS n FROM a ${ATTENDEE_FILTER}`, params),
+  ]);
+  return { rows: page.rows, total: count.rows[0].n };
+}
+
+/** Every matching registration, for the download (capped, as a guard). */
+export async function allAttendees(db, eventId, filters, cap) {
+  const { rows } = await db.query(
+    `WITH a AS (${ATTENDEE_ROWS}) SELECT * FROM a ${ATTENDEE_FILTER} ${ATTENDEE_ORDER} LIMIT $6`,
+    [...attendeeParams(eventId, filters), cap],
+  );
+  return rows;
+}
+
+/** Registrations, passes held (not withdrawn) and passes checked in, for one event. */
+export async function attendeeTotals(db, eventId) {
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS registrations,
+            count(p.id) FILTER (WHERE p.status = 'active')::int AS passes,
+            count(p.id) FILTER (WHERE EXISTS (SELECT 1 FROM check_ins c WHERE c.pass_id = p.id))::int AS checked_in
+       FROM registrations x
+       JOIN event_slots s ON s.id = x.slot_id
+       LEFT JOIN passes p ON p.registration_id = x.id
+      WHERE s.event_id = $1`,
+    [eventId],
+  );
+  return rows[0];
+}
+
+/** The newest registrations and check-ins for one event, together, newest first. */
+export async function latestAttendeeActivity(db, eventId, limit) {
+  const { rows } = await db.query(
+    `SELECT * FROM (
+       SELECT 'registered' AS kind, x.created_at AS at, x.id AS registration_id,
+              split_part(btrim(u.full_name), ' ', 1) AS first_name, u.student_id,
+              s.id AS slot_id, s.starts_at, s.ends_at
+         FROM registrations x
+         JOIN event_slots s ON s.id = x.slot_id
+         JOIN users u ON u.id = x.user_id
+        WHERE s.event_id = $1
+       UNION ALL
+       SELECT 'checked_in', c.checked_in_at, x.id,
+              split_part(btrim(u.full_name), ' ', 1), u.student_id,
+              s.id, s.starts_at, s.ends_at
+         FROM check_ins c
+         JOIN passes p ON p.id = c.pass_id
+         JOIN registrations x ON x.id = p.registration_id
+         JOIN users u ON u.id = x.user_id
+         JOIN event_slots s ON s.id = c.slot_id
+        WHERE c.event_id = $1
+     ) activity
+     ORDER BY at DESC, kind, registration_id
+     LIMIT $2`,
+    [eventId, limit],
+  );
+  return rows;
 }
 
 // ---------------------------------------------------------------------------
