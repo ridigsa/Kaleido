@@ -7,6 +7,7 @@ import { pool, withTransaction } from '../../db.js';
 import { audit } from '../../lib/audit.js';
 import { ConflictError, ForbiddenError, HttpError, NotFoundError, ValidationError } from '../../lib/errors.js';
 import { insertLegs, systemWalletId } from '../../lib/ledger.js';
+import { notify } from '../notifications/service.js';
 import { readPassToken, sameNonce, signPassToken } from './pass-token.js';
 import { detectPosterType } from './poster.js';
 import * as repo from './repository.js';
@@ -134,7 +135,7 @@ export async function createEvent({ user, input, req }) {
       req,
     });
     if (user.role === 'admin') {
-      await decide(client, { user, eventId, decision: 'approve', note: null, req });
+      await decide(client, { user, event: { id: eventId, title: input.title, hostId }, decision: 'approve', req });
     }
     return getEvent({ user, eventId }, client);
   });
@@ -153,7 +154,13 @@ export async function reviewEvent({ user, eventId, decision, note, req }) {
         code: 'event_review_final',
       });
     }
-    await decide(client, { user, eventId, decision, note, req });
+    await decide(client, {
+      user,
+      event: { id: eventId, title: event.title, hostId: event.host_id },
+      decision,
+      note,
+      req,
+    });
     return getEvent({ user, eventId }, client);
   });
 }
@@ -168,16 +175,23 @@ export function notApproved(event) {
   );
 }
 
-async function decide(client, { user, eventId, decision, note, req }) {
+/** Records the decision and tells the host. */
+async function decide(client, { user, event, decision, note = null, req }) {
   const status = decision === 'approve' ? 'approved' : 'rejected';
-  await repo.reviewEvent(client, eventId, { status, note, reviewedBy: user.id });
+  await repo.reviewEvent(client, event.id, { status, note, reviewedBy: user.id });
   await audit(client, {
     actor: user,
     action: decision === 'approve' ? 'event.approve' : 'event.reject',
     entityType: 'event',
-    entityId: eventId,
-    details: { note: note ?? null },
+    entityId: event.id,
+    details: { note },
     req,
+  });
+  await notify(client, {
+    userIds: [event.hostId],
+    kind: decision === 'approve' ? 'event_approved' : 'event_rejected',
+    details: { eventId: event.id, eventTitle: event.title, note },
+    link: `/manage/${event.id}`,
   });
 }
 
@@ -318,7 +332,35 @@ export async function updateSlot({ user, eventId, slotId, changes, req }) {
       details: { slotId, before: slotForAudit(before), after: slotForAudit(after) },
       req,
     });
+    await tellRegistrantsItMoved(client, before, after);
     return getEvent({ user, eventId }, client);
+  });
+}
+
+/**
+ * Tells everyone registered for a slot where and when it is now, if that
+ * changed. A move to another booking in the same room at the same time
+ * changes nothing they would notice, so it tells nobody.
+ */
+async function tellRegistrantsItMoved(client, before, after) {
+  const moved =
+    before.room_id !== after.room_id ||
+    before.starts_at.getTime() !== after.starts_at.getTime() ||
+    before.ends_at.getTime() !== after.ends_at.getTime();
+  if (!moved || after.registered_count === 0) return;
+  await notify(client, {
+    userIds: await repo.registrantIds(client, after.id),
+    kind: 'slot_moved',
+    details: {
+      eventId: after.event_id,
+      eventTitle: after.event_title,
+      slotId: after.id,
+      room: after.room_name,
+      startsAt: after.starts_at,
+      endsAt: after.ends_at,
+      before: { room: before.room_name, startsAt: before.starts_at, endsAt: before.ends_at },
+    },
+    link: `/events/${after.event_id}`,
   });
 }
 
@@ -384,7 +426,34 @@ export async function register({ user, eventId, slotId, req }) {
 
     const feeTxnId = slot.event_fee_paise > 0 ? await payFee(client, { user, slot, req }) : null;
     const { id } = await repo.insertRegistration(client, slotId, user.id, feeTxnId);
+    await tellHostIfNearlyFull(client, slot);
     return withToken(await repo.findRegistration(client, id, user.id));
+  });
+}
+
+/**
+ * Tells the host when this registration is the one that takes the slot to
+ * 95% full. The registration has just raised the count under the slot's row
+ * lock, so registrations take turns here and only one of them crosses.
+ */
+async function tellHostIfNearlyFull(client, slot) {
+  const { registered_count: registered, capacity } = await repo.slotFill(client, slot.id);
+  const crossed =
+    isNearlyFull({ registered_count: registered, capacity }) &&
+    !isNearlyFull({ registered_count: registered - 1, capacity });
+  if (!crossed) return;
+  await notify(client, {
+    userIds: [slot.host_id],
+    kind: 'slot_nearly_full',
+    details: {
+      eventId: slot.event_id,
+      eventTitle: slot.event_title,
+      slotId: slot.id,
+      startsAt: slot.starts_at,
+      registered,
+      capacity,
+    },
+    link: `/manage/${slot.event_id}`,
   });
 }
 

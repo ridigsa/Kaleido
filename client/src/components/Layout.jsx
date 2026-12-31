@@ -5,6 +5,7 @@ import { formatLongDay } from '../format.js';
 import { roleLabel } from '../roles.js';
 import { useTheme } from '../theme.js';
 import Icon from './Icon.jsx';
+import NotificationBell from './NotificationBell.jsx';
 import { Loading } from './States.jsx';
 
 // Every page that can appear in the side panel. `short` is the label in the
@@ -142,6 +143,7 @@ export default function Layout() {
             <span>{formatLongDay(new Date())}</span>
           </p>
           <div className="topbar-actions">
+            {can('notification:read') && <NotificationBell />}
             <ThemeToggle />
             <Link to="/profile" className="who">
               <span className="avatar" aria-hidden="true">

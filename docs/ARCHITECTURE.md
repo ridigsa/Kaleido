@@ -101,6 +101,7 @@ erDiagram
   stalls ||--o{ stall_items : "sells"
   users ||--o{ audit_log : "acts"
   users ||--o{ announcements : "posts (admins)"
+  users ||--o{ notifications : "is told"
 
   users {
     uuid id PK
@@ -357,6 +358,25 @@ Money follows the three things the ledger is used for: top-ups (from MOCK_GATEWA
 
 An announcement's state is never stored: it is scheduled before its start, showing between its start and end, and ended after, each read from the database clock, so nothing has to flip it at the right moment. Ending one sets its end to now, and only while it is showing; changing one is allowed only before it starts, so what people have already seen is never rewritten. Both checks sit in the `UPDATE`'s `WHERE`, so a change and the start arriving together can't both win, and a refusal is `409`. Ending checks "still showing" against the clock (`clock_timestamp()`), not `now()`: when two admins press End now at once, the second waits on the row and is checked again after the first commits, and its `now()`, the start of its own transaction, can be earlier than the end the first just set, which would let both through. Rows are never deleted (the same trigger as the audit log refuses it), and posting, editing and ending are each audited with the title. Who sees one is a single audience; each role reads the ones for everyone plus its own group (clubs, departments and DoSM share organisers), and admins, who see every announcement on their page, get only those for everyone on Home. The strip asks only on the person's landing page, once a minute, and a hidden one is remembered in the browser, not on the server: it is one device's choice and needs no table.
 
+## Notifications
+
+A notification is one line telling a student, a guest or a club that something of theirs changed. `notify(db, { userIds, kind, details, link })` in `server/src/modules/notifications/` writes it with the transaction that makes the change, so a change that fails or is refused (an event already decided, a room approval that loses to an overlapping booking, a full slot) tells nobody, and nobody is told about a change that then rolls back. Four places call it:
+
+| Change | Who is told | Kind |
+| --- | --- | --- |
+| An admin decides an event request (or creates an event for a club, which approves it) | the host | `event_approved`, `event_rejected` with the note |
+| An admin decides a room booking | the club or department that asked | `booking_approved`, `booking_rejected` with the note |
+| An organiser moves a slot to another room or time | everyone registered for it | `slot_moved`, with where and when it was before |
+| A registration takes a slot to 95% full | the host | `slot_nearly_full` |
+
+`notify()` takes whoever is affected and keeps only the roles that get notifications (the `notification:read` list), so callers don't repeat that rule. Admins get none: the waiting counts on Home already tell them what needs them. Vendors and DoSM have nothing that changes under them. `details` keeps the values the words are made from as they were at the time (the title, the room, the times, the note, the counts), and the client turns them into a sentence on the campus clock, so the server stores no wording.
+
+The 95% one fires once per slot and capacity. A registration raises `registered_count` through the trigger in 0003, which holds the slot's row lock until commit, so registrations for one slot take turns; each then reads the count it made, and only the one where `count − 1` was under 95% and `count` is at or over it tells the host. Registrations are never withdrawn, so the count never falls back and crosses again; a move to a bigger room can lower the share, and the next crossing there is a new one. Reading the count from before the insert would not work: four registrations arriving together all read the same number.
+
+A notification is never deleted, and only `read_at` may change, once, from unread to read; a trigger refuses anything else, as the audit log's does. Reading and marking read always filter on the caller's own id, so someone else's id in `POST /api/notifications/read` is ignored rather than answered with an error that would say it exists. The list pages by id (each page is the ones below the last id shown), so new ones arriving while someone reads don't shift the pages.
+
+The bell asks for the count once a minute, the same as the announcement strip, and fetches the latest 8 only when opened. There is no push, email or SMS.
+
 ## Running it: ids, logs, retries, probes and shutdown
 
 ```mermaid
@@ -564,6 +584,9 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | A stall marks an item unavailable rather than removing it | A dish that runs out comes back the next day; the switch keeps its price and place in the list. |
 | Statistics highlight one event at a time instead of a colour per event | The brand greens don't make a set of distinct series colours, and adding non-brand colours would clash with the rest of the app. One dark line on grey context reads at once, and the table and keyboard readout carry every number. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
+| Notifications are written in the same transaction as the change | A notification for a change that then rolled back would tell someone something that never happened; writing one after the commit could be lost if the process stopped in between. One more insert in a transaction already open costs little. |
+| The bell asks once a minute; no push | A room move or a decision is news within the minute; a socket server would be one more thing to run and scale for that. The count is one indexed query per person. |
+| Admins, vendors and DoSM get no notifications | Home's waiting counts already tell admins what needs them, and nothing changes under a vendor or the DoSM desk that someone else decides. |
 | The tests get their own database, rebuilt before every run | The admin pages show every row, so test accounts and events in the demo's database crowded out the demo. A real Postgres keeps the constraint, lock and race tests honest, and rebuilding from the migrations each time proves they still build a working schema from nothing. |
 
 ## Known limits

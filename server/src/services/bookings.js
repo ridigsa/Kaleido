@@ -1,6 +1,7 @@
 import { pool, withTransaction } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { ForbiddenError, HttpError, NotFoundError } from '../lib/errors.js';
+import { notify } from '../modules/notifications/service.js';
 import { roomNotFound } from './rooms.js';
 
 export const BOOKING_STATUSES = Object.freeze(['pending', 'approved', 'rejected', 'cancelled']);
@@ -214,7 +215,9 @@ export async function approveBooking({ admin, id, note, req }) {
         details: { note: note ?? null },
         req,
       });
-      return toBooking(await loadBooking(client, id));
+      const booking = await loadBooking(client, id);
+      await tellRequester(client, booking, 'booking_approved');
+      return toBooking(booking);
     });
   } catch (err) {
     if (err.constraint !== 'booking_no_overlap') throw err;
@@ -263,7 +266,27 @@ export async function rejectBooking({ admin, id, note, req }) {
       details: { note },
       req,
     });
-    return toBooking(await loadBooking(client, id));
+    const booking = await loadBooking(client, id);
+    await tellRequester(client, booking, 'booking_rejected');
+    return toBooking(booking);
+  });
+}
+
+/** Tells the club or department that asked for the room what the admin decided. */
+function tellRequester(client, booking, kind) {
+  return notify(client, {
+    userIds: [booking.requester_id],
+    kind,
+    details: {
+      bookingId: booking.id,
+      eventId: booking.event_id,
+      eventTitle: booking.event_title,
+      room: booking.room_name,
+      startsAt: booking.starts_at,
+      endsAt: booking.ends_at,
+      note: booking.review_note,
+    },
+    link: booking.event_id ? `/manage/${booking.event_id}` : '/bookings',
   });
 }
 

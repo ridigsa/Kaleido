@@ -3086,3 +3086,148 @@ th[scope='row'] {
 .announcement-table .row-actions {
   white-space: nowrap;
 }
+
+/* Notifications: the bell in the top bar, its panel of the latest few, and the page's list. */
+.bell {
+  position: relative;
+}
+.bell .icon-button {
+  position: relative;
+}
+.bell-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 2px solid var(--card);
+  background: var(--strong);
+  color: var(--on-strong);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.bell-panel {
+  position: absolute;
+  z-index: 15;
+  top: calc(100% + 10px);
+  right: 0;
+  width: min(400px, calc(100vw - 24px));
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  display: grid;
+  gap: 0.6rem;
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--card-edge);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.bell-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.bell-panel-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.bell-empty {
+  margin: 0;
+  color: var(--text-2);
+}
+.bell-see-all {
+  justify-self: start;
+  color: var(--text);
+  font-weight: 600;
+}
+.notice-filter {
+  margin-bottom: 0.5rem;
+}
+.notice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.notice:last-child {
+  border-bottom: 0;
+}
+.notice-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--soft-fill);
+  color: var(--icon);
+}
+.notice.is-unread .notice-icon {
+  background: var(--strong);
+  color: var(--on-strong);
+}
+.notice-link {
+  color: var(--text);
+  text-decoration: none;
+}
+.notice-link:hover {
+  text-decoration: underline;
+}
+.notice-link.unread {
+  font-weight: 700;
+}
+.notice-when {
+  color: var(--text-2);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+/* In the narrow panel, and on phones, the time goes under the words. */
+.bell-panel .notice {
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 0.15rem;
+}
+.bell-panel .notice-icon {
+  grid-row: span 2;
+}
+.bell-panel .notice-when {
+  font-size: 0.8rem;
+}
+.notice-kinds {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+@media (max-width: 760px) {
+  /* The bell may sit anywhere once the top bar wraps, so the panel spans the bar. */
+  .topbar {
+    position: relative;
+  }
+  .bell {
+    position: static;
+  }
+  .bell-panel {
+    left: 0;
+    right: 0;
+    width: auto;
+  }
+  .notice {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0.15rem;
+  }
+  .notice-icon {
+    grid-row: span 2;
+  }
+}

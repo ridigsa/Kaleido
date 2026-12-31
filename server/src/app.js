@@ -8,6 +8,7 @@ import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './modules/admin/routes.js';
 import { announcementsRouter } from './modules/announcements/routes.js';
+import { notificationsRouter } from './modules/notifications/routes.js';
 import { walletRouter } from './routes/wallet.js';
 import { roomsRouter } from './routes/rooms.js';
 import { bookingsRouter } from './routes/bookings.js';
@@ -22,6 +23,7 @@ const API_ROUTERS = [
   ['/api/auth', authRouter],
   ['/api/admin', adminRouter],
   ['/api/announcements', announcementsRouter],
+  ['/api/notifications', notificationsRouter],
   ['/api/wallet', walletRouter],
   ['/api/coupons', couponsRouter],
   ['/api/rooms', roomsRouter],

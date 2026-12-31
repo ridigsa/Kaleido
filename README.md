@@ -16,6 +16,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
 | 7. Event pages | Event list and page, my schedule with pass QR, room bookings, organiser forms, footfall, gate screen | Done |
 | 8. Wallet and admin pages | Top-up screen; admin Home, Rooms, Users, Money, statistics for every club, Audit log, Announcements | Done |
+| 9. Notifications | A bell in the top bar and a Notifications page: students and guests hear when a slot they registered for moves; clubs and departments hear how their event requests and room bookings were decided and when a slot reaches 95% full | Done |
 
 ## Quick start
 
@@ -134,6 +135,7 @@ server/
     modules/events/       Events, slots, registrations, passes, check-ins, footfall:
                           routes -> controller -> service -> repository, with its tests
     modules/stalls/       A vendor's stall: details, picture, opening hours, price list
+    modules/notifications/  What changed for someone: notify() writes inside the change's own transaction
 client/
   vite.config.js          Dev proxy for /api, and the Vitest setup
   src/main.jsx            Mounts the app with the router, query cache and auth
@@ -177,6 +179,7 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Dashboard, users, audit log | | | | | ✓ | |
 | Post, edit and end announcements | | | | | ✓ | |
 | See the announcements meant for them | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Get notifications of what changed for them, and read their own | ✓ | ✓ | ✓ | | | |
 
 ## Web app
 
@@ -191,7 +194,7 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
 | Admin | Home, Bookings, Manage events, Gate check-in, Rooms, Users, Money, Event statistics, Audit log, Announcements, Events, Profile |
 
-The top bar shows today's date on the campus clock, a dark-mode switch and the signed-in person, which links to Profile. Dark mode follows the system setting until it is switched; the choice is kept in the browser. The look comes from five greens (`#0F2A1D`, `#375534`, `#6B9071`, `#AEC3B0`, `#E3EED4`) on an ombre background, set as colour tokens at the top of `client/src/styles.css`.
+The top bar shows today's date on the campus clock, a bell for notifications (students, guests, clubs and departments), a dark-mode switch and the signed-in person, which links to Profile. Dark mode follows the system setting until it is switched; the choice is kept in the browser. The look comes from five greens (`#0F2A1D`, `#375534`, `#6B9071`, `#AEC3B0`, `#E3EED4`) on an ombre background, set as colour tokens at the top of `client/src/styles.css`.
 
 | Page | Path | Who | What it does |
 | --- | --- | --- | --- |
@@ -221,6 +224,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Users | `/users` | Admins | Accounts on (and how many switched off), students and guests. Chips for each role (students, guests, clubs, departments with DoSM among them, vendors, admins), Show switched off, and a search by name, email or student ID; all in the browser, 100 accounts drawn at a time. Every account with its role, student ID, wallet, last sign-in and whether it is on; Switch off signs it out everywhere until it is switched back on, and your own account can't be switched off. Add an account: a guest, club, department or vendor, with a first password shown once that they change at their first sign-in (students come from the list loaded before the fest). Choose a name to see the account: role, organisation, student ID, joined, last sign-in, balance and its last ten actions from the audit log. Beside it, accounts on and switched off by role |
 | Money | `/money` | Admins | Everything topped up, paid in event fees and spent on coupons, all time. By fest day: three bars a day on one scale, with the amounts. Where it sits: what is left in wallets, the event fees held in the fest account for the students' union, and coupons sold, and whether those three add up to everything topped up (a tick, or a warning to check the audit log). Every top-up, event fee and coupon order, newest first, 50 at a time with Show more: when, the kind, the payer's first name, the event or coupon it paid for, and the amount, with chips for each kind and a day. Stalls are paid outside the app and there are no refunds, so neither shows. Clubs never see this page |
 | Announcements | `/announcements` | Admins | How many are showing now, scheduled and ended. New announcement: a title (up to 60 characters) and the text (up to 280), each with a counter; who sees it (everyone, students, guests, clubs and departments, or vendors); when it starts and ends on the campus clock, from now until the same time tomorrow at first; and a preview of the strip as they will see it. Post shows it at once if its start has passed, or schedules it. Showing now lists each live one with who sees it, when it ends and End now. All announcements, the latest to start first: title and text, who sees it, from, until, who posted it and Scheduled, Showing or Ended. A scheduled one can be edited in the same form; one that is showing can only be ended, and an ended one can't be changed |
+| Notifications | `/notifications`, and the bell | Students, visitors, clubs | The bell in the top bar shows how many are unread (99+ past 99), asked for once a minute. It opens the latest 8 with Mark all as read and See all; following one marks it read and goes to its event or request. The page: unread and this week at the top; chips for All and Unread; each notification on one line, newest first and 30 at a time with Show more: an icon for its kind, what happened ("Street Play Night now starts at 19:00 on Fri, 15 Jan in the Auditorium.", "Approved: Street Play Night.", "Auditorium booked for Fri, 15 Jan, 18:00–20:00.", "Street Play Night, Fri 18:00, is 95% full (285 of 300)."), when, and the link; unread ones are bold. Beside it, What you get: the kinds this account receives. Admins have the waiting counts on Home instead; vendors and DoSM get none |
 | Announcement strip | the landing page | Everyone | What is showing now for the signed-in person, as a strip at the top of the page they land on: Home for admins, Events for everyone else. Its × hides that one on this device; the browser remembers the last 50 hidden |
 
 Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
@@ -289,6 +293,9 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/announcements` | admin | `{ title, body, audience, startsAt, endsAt }`: a title of 1 to 60 characters, a text of 1 to 280, an audience (everyone, students, guests, organisers, vendors) and an end after the start. `400 ends_in_past` if it would end before it is posted. Audited |
 | `PATCH` | `/api/announcements/:id` | admin | The same body, for one that hasn't started. `409 not_scheduled` once it has. Audited |
 | `POST` | `/api/announcements/:id/end` | admin | End one that is showing now. `409 not_showing` for one that hasn't started or has ended. Audited |
+| `GET` | `/api/notifications` | student, visitor, club | The caller's own notifications, newest first: `limit` (1 to 100, default 30), `before` (the `nextBefore` of the page before) and `unread=true` for the unread only. Each has `id`, `kind` (`slot_moved`, `event_approved`, `event_rejected`, `booking_approved`, `booking_rejected`, `slot_nearly_full`), `details` (the titles, rooms, times, notes and counts its words are made from, as they were then), `link`, `createdAt` and `readAt` |
+| `GET` | `/api/notifications/count` | student, visitor, club | `{ unread, thisWeek }` for the caller; this week is the last seven days |
+| `POST` | `/api/notifications/read` | student, visitor, club | `{ ids }` (up to 100) or `{ all: true }`: marks the caller's own read; anyone else's id is left alone. Returns the new `{ unread, thisWeek }` |
 | `GET` | `/api/wallet` | student, visitor | Own balance, spending by category (`events`, `coupons`) and number of top-ups |
 | `GET` | `/api/wallet/transactions` | student, visitor | Own history, newest first: `?filter=all\|topups\|events\|coupons&q=&before=&limit=`. Each line is signed (+ in, − out) and names what it paid for: the event or the coupon |
 | `POST` | `/api/wallet/topup` | student, visitor | Load money from the mock gateway (see below) |
@@ -620,6 +627,7 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 | `0008_event_review.sql` | Event approval: each event's type, preferred time and review (status, note, reviewer), `bookings.event_id`, and triggers so only approved events get rooms and slots. Existing events count as approved |
 | `0009_stalls.sql` | Stall profiles: `stalls` (kind, area, stall number, description; vendor accounts only), `stall_logos`, `stall_hours` (closed, or open from one time to another, per day) and `stall_items` (name, price, available; one name once per stall). The vendor role's description now says what a stall does in the app |
 | `0010_announcements.sql` | `announcements`: title (1 to 60 characters), text (1 to 280), who sees it, start and end (the end after the start), who posted it. Rows are never deleted; ending one sets its end to now |
+| `0011_notifications.sql` | `notifications`: for whom, the kind, the values its words are made from, a link and when it was read. Only marking read, once, may change a row, and rows are never deleted |
 
 - **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.
@@ -632,4 +640,4 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 
 ## Database tables
 
-`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `coupon_offers`, `coupon_orders`, `qr_tokens` (unused since stall payments left the app), `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `stalls`, `stall_logos`, `stall_hours`, `stall_items`, `announcements`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).
+`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `coupon_offers`, `coupon_orders`, `qr_tokens` (unused since stall payments left the app), `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `stalls`, `stall_logos`, `stall_hours`, `stall_items`, `announcements`, `notifications`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).

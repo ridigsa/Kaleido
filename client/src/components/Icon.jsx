@@ -23,6 +23,7 @@ const PATHS = {
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   megaphone: 'M4 10v4h3l8 4V6l-8 4zM18 9.5a3.5 3.5 0 0 1 0 5M7 14l1.5 5h2.5L10 15',
+  bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0',
   activity: 'M3 12h4l3-7 4 14 3-7h4',
   logout: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',
   moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',

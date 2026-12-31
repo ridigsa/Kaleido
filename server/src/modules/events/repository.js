@@ -258,6 +258,18 @@ export async function insertRegistration(db, slotId, userId, feeTxnId = null) {
   return rows[0];
 }
 
+/** Everyone registered for a slot. */
+export async function registrantIds(db, slotId) {
+  const { rows } = await db.query('SELECT user_id FROM registrations WHERE slot_id = $1', [slotId]);
+  return rows.map((row) => row.user_id);
+}
+
+/** How full a slot is now. Read after a registration in the same transaction, it counts that one. */
+export async function slotFill(db, slotId) {
+  const { rows } = await db.query('SELECT registered_count, capacity FROM event_slots WHERE id = $1', [slotId]);
+  return rows[0];
+}
+
 export async function isRegistered(db, slotId, userId) {
   const { rows } = await db.query('SELECT 1 FROM registrations WHERE slot_id = $1 AND user_id = $2', [slotId, userId]);
   return rows.length > 0;

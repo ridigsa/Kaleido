@@ -168,7 +168,8 @@ describe('requesting a room', () => {
 
     expect(await screen.findByText('This page is not available for your account')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Room bookings' })).not.toBeInTheDocument();
-    expect(calls.map((call) => call.path)).toEqual(['/api/auth/me']);
+    // Signing in, and the bell's unread count: nothing of the page itself.
+    expect(calls.map((call) => call.path)).toEqual(['/api/auth/me', '/api/notifications/count']);
   });
 });
 
