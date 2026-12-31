@@ -107,13 +107,7 @@ export async function myPass(req, res) {
 export async function lookupPass(req, res) {
   const { code } = parseOr400(schemas.lookupPassQuery, req.query);
   const { pass, checkIn } = await service.lookupPass({ user: req.user, code });
-  res.json({ pass: toGatePass(pass), checkedInToday: checkIn ? toCheckIn(checkIn) : null });
-}
-
-export async function revokePass(req, res) {
-  const { id } = parseOr400(schemas.passParams, req.params);
-  const { reason } = parseOr400(schemas.revokePassBody, req.body);
-  res.json({ pass: toGatePass(await service.revokePass({ user: req.user, passId: id, reason, req })) });
+  res.json({ pass: toGatePass(pass, req.user), checkedInToday: checkIn ? toCheckIn(checkIn) : null });
 }
 
 export async function reissuePass(req, res) {
@@ -130,6 +124,26 @@ export async function checkIn(req, res) {
 export async function checkInByCode(req, res) {
   const { code, gate } = parseOr400(schemas.checkInByCodeBody, req.body);
   res.status(201).json(toAdmission(await service.checkInWithCode({ user: req.user, code, gate, req })));
+}
+
+export async function gateToday(req, res) {
+  const { eventId } = parseOr400(schemas.gateTodayQuery, req.query);
+  const { checkedInToday, openSlotCount, stillToCome, openSlots } = await service.gateToday({ eventId });
+  res.json({
+    checkedInToday,
+    openSlotCount,
+    stillToCome,
+    openSlots: openSlots.map((row) => ({
+      id: row.slot_id,
+      startsAt: row.starts_at,
+      endsAt: row.ends_at,
+      venue: { name: row.room_name, building: row.room_building },
+      event: { id: row.event_id, title: row.event_title },
+      registered: row.registered,
+      withPass: row.with_pass,
+      checkedIn: row.checked_in,
+    })),
+  });
 }
 
 export async function footfall(req, res) {
@@ -297,15 +311,23 @@ function toRegistration(row) {
   };
 }
 
-function toGatePass(pass) {
+// Admins at the gate see the holder's full name, to match a face to a pass.
+// A club sees what it sees on its registrations list: first name and ID.
+function toGatePass(pass, viewer) {
   return {
     id: pass.id,
     code: pass.code,
     status: pass.status,
     version: pass.version,
-    revokedAt: pass.revoked_at,
-    revokeReason: pass.revoke_reason,
-    holder: { id: pass.holder_id, name: pass.holder_name, role: pass.holder_role },
+    holder:
+      viewer.role === 'admin'
+        ? { id: pass.holder_id, name: pass.holder_name, role: pass.holder_role }
+        : {
+            id: pass.holder_id,
+            firstName: pass.holder_first_name,
+            studentId: pass.holder_student_id,
+            role: pass.holder_role,
+          },
     event: { id: pass.event_id, title: pass.event_title },
     slot: { id: pass.slot_id, startsAt: pass.starts_at, endsAt: pass.ends_at },
   };

@@ -1,78 +1,65 @@
 import { useEffect, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
 import { api } from '../api.js';
 import CameraScanner from '../components/CameraScanner.jsx';
 import { TextField } from '../components/Field.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
-import { ErrorState, TraceLine } from '../components/States.jsx';
+import { Card, PageHeader, StatCard } from '../components/Page.jsx';
+import PassLookup, { passCodeSchema } from '../components/PassLookup.jsx';
+import { Empty, QueryView, TraceLine } from '../components/States.jsx';
 import { formatTime, formatTimeRange } from '../format.js';
 import { ROLE_LABELS } from '../roles.js';
 
-const GATE_KEY = 'kaleido.gate';
 // The same QR held in front of the camera after "Next person" is the same
 // person, not a second scan.
 const SAME_PASS_GRACE_MS = 4000;
+const GATE_TODAY = ['gate', 'today'];
+const number = new Intl.NumberFormat('en-IN');
 
 // A short headline for each refusal; the server's message gives the detail
-// ("Already checked in at 18:02 by OAT Gate").
+// ("Already checked in at 18:02").
 export const REFUSAL_TITLES = {
   already_checked_in: 'Already checked in',
-  pass_revoked: 'Pass cancelled',
+  pass_revoked: 'Pass withdrawn',
   pass_superseded: 'Replaced by a newer pass',
   pass_expired: 'Slot has ended',
   check_in_not_open: 'Too early',
   pass_invalid: 'Not a Kaleido pass',
-  not_your_event: 'Not your event',
   pass_not_found: 'No such pass',
   too_many_requests: 'Slow down',
 };
 
-const codeSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .regex(/^[0-9a-fA-F]{5}-?[0-9a-fA-F]{5}$/, 'A pass code is 10 letters and digits, like 3F9A2-7C41B'),
-});
-
+/** The fest admins' gate: scan or type a pass, see the slots open now, look a pass up. */
 export default function Gate() {
-  useDocumentTitle('Gate');
-  const [gate, setGate] = useState(() => localStorage.getItem(GATE_KEY) ?? '');
-  const [gateError, setGateError] = useState(null);
+  useDocumentTitle('Gate check-in');
+  const queryClient = useQueryClient();
   const [cameraOn, setCameraOn] = useState(false);
   const [result, setResult] = useState(null);
   const lastScan = useRef({ token: null, at: 0 });
   const codeInput = useRef(null);
   const scanHeading = useRef(null);
 
+  const today = useQuery({ queryKey: GATE_TODAY, queryFn: () => api('/check-ins/today'), refetchInterval: 30_000 });
+
   const checkIn = useMutation({
     mutationFn: ({ token, code }) =>
       token
-        ? api('/check-ins', { method: 'POST', body: { token, gate: gate.trim() } })
-        : api('/check-ins/by-code', { method: 'POST', body: { code, gate: gate.trim() } }),
-    onSuccess: (admission, { code }) => setResult({ admitted: true, admission, typed: Boolean(code) }),
+        ? api('/check-ins', { method: 'POST', body: { token } })
+        : api('/check-ins/by-code', { method: 'POST', body: { code } }),
+    onSuccess: (admission, { code }) => {
+      setResult({ admitted: true, admission, typed: Boolean(code) });
+      queryClient.invalidateQueries({ queryKey: GATE_TODAY });
+    },
     onError: (error, { code }) => setResult({ admitted: false, error, typed: Boolean(code) }),
   });
-
-  function gateReady() {
-    if (gate.trim()) return true;
-    setGateError({ message: 'Name this gate first, like “OAT Gate”' });
-    return false;
-  }
-
-  function changeGate(value) {
-    setGate(value);
-    setGateError(null);
-    localStorage.setItem(GATE_KEY, value);
-  }
 
   function onToken(token) {
     const now = Date.now();
     const repeat = token === lastScan.current.token && now - lastScan.current.at < SAME_PASS_GRACE_MS;
     lastScan.current = { token, at: now };
-    if (repeat || result || checkIn.isPending || !gateReady()) return;
+    if (repeat || result || checkIn.isPending) return;
     checkIn.mutate({ token });
   }
 
@@ -85,53 +72,68 @@ export default function Gate() {
     checkIn.reset();
   }
 
+  const figure = (value) => (value === undefined ? '–' : number.format(value));
+
   return (
     <>
-      <h1>Gate</h1>
-      <section className="card form-stack" aria-label="Gate setup">
-        <TextField
-          label="Gate name"
-          hint="Shown on each check-in, so a second scan says where the first one happened."
-          value={gate}
-          error={gateError}
-          onChange={(e) => changeGate(e.target.value)}
-          maxLength={80}
-        />
-      </section>
+      <PageHeader
+        title="Gate check-in"
+        stats={
+          <>
+            <StatCard label="Checked in today" value={figure(today.data?.checkedInToday)} icon="users" />
+            <StatCard label="Slots open" value={figure(today.data?.openSlotCount)} icon="clock" />
+            <StatCard
+              label="Still to come"
+              value={figure(today.data?.stillToCome)}
+              icon="ticket"
+              hint="Pass holders not in yet"
+            />
+          </>
+        }
+      />
 
       {result && <ResultCard result={result} onNext={nextPerson} />}
 
-      <section className="card form-stack" aria-labelledby="scan-heading">
-        <h2 id="scan-heading" ref={scanHeading} tabIndex={-1}>
-          Scan a pass
-        </h2>
-        {cameraOn ? (
-          <>
-            <CameraScanner paused={Boolean(result) || checkIn.isPending || !gate.trim()} onToken={onToken} />
-            <div className="actions">
-              <button type="button" onClick={() => setCameraOn(false)}>
-                Stop camera
-              </button>
+      <div className="split-row">
+        <section className="card" aria-labelledby="scan-heading">
+          <div className="card-head">
+            <div>
+              <h2 id="scan-heading" className="card-title" ref={scanHeading} tabIndex={-1}>
+                Scan a pass
+              </h2>
+              <p className="card-sub">Point the camera at the QR on their phone, or type the code under it.</p>
             </div>
-          </>
-        ) : (
-          <div className="actions">
-            <button className="primary" type="button" onClick={() => gateReady() && setCameraOn(true)}>
-              Start camera
-            </button>
           </div>
-        )}
-        <CodeForm
-          inputRef={codeInput}
-          busy={checkIn.isPending}
-          onCode={(code) => {
-            if (!gateReady()) return false;
-            setResult(null);
-            checkIn.mutate({ code });
-            return true;
-          }}
-        />
-      </section>
+          <div className="form-stack">
+            {cameraOn ? (
+              <>
+                <CameraScanner paused={Boolean(result) || checkIn.isPending} onToken={onToken} />
+                <div className="actions">
+                  <button type="button" onClick={() => setCameraOn(false)}>
+                    Stop camera
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="actions">
+                <button className="primary" type="button" onClick={() => setCameraOn(true)}>
+                  Start camera
+                </button>
+              </div>
+            )}
+            <CodeForm
+              inputRef={codeInput}
+              busy={checkIn.isPending}
+              onCode={(code) => {
+                setResult(null);
+                checkIn.mutate({ code });
+              }}
+            />
+          </div>
+        </section>
+
+        <OpenNow query={today} />
+      </div>
 
       <PassLookup />
     </>
@@ -152,7 +154,7 @@ function ResultCard({ result, onNext }) {
           {ROLE_LABELS[holder.role] ?? holder.role} · {event.title}
         </p>
         <p className="small">
-          {formatTimeRange(slot.startsAt, slot.endsAt)} · checked in at {formatTime(checkIn.at)} by {checkIn.gate}
+          {formatTimeRange(slot.startsAt, slot.endsAt)} · checked in at {formatTime(checkIn.at)}
         </p>
         <button ref={nextRef} type="button" className="gate-next" onClick={onNext}>
           Next person
@@ -183,7 +185,7 @@ function CodeForm({ inputRef, busy, onCode }) {
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm({ resolver: zodResolver(codeSchema), defaultValues: { code: '' } });
+  } = useForm({ resolver: zodResolver(passCodeSchema), defaultValues: { code: '' } });
   const { ref: registerRef, ...codeField } = register('code');
 
   return (
@@ -191,7 +193,8 @@ function CodeForm({ inputRef, busy, onCode }) {
       className="code-form"
       aria-label="Check in by code"
       onSubmit={handleSubmit(({ code }) => {
-        if (onCode(code)) reset();
+        onCode(code);
+        reset();
       })}
       noValidate
     >
@@ -215,142 +218,53 @@ function CodeForm({ inputRef, busy, onCode }) {
   );
 }
 
-const revokeSchema = z.object({ reason: z.string().trim().min(3, 'Give a reason').max(500) });
-
-/** Find a pass by its code to see whose it is, cancel it, or give the holder a new one. */
-function PassLookup() {
-  const [found, setFound] = useState(null);
-  const [notice, setNotice] = useState(null);
-  const codeForm = useForm({ resolver: zodResolver(codeSchema), defaultValues: { code: '' } });
-  const lookup = useMutation({
-    mutationFn: (code) => api(`/passes/lookup?${new URLSearchParams({ code })}`),
-    onSuccess: (data) => {
-      setFound(data);
-      setNotice(null);
-    },
-  });
-
+/** The slots taking check-ins now, each with how many of its pass holders are in. */
+function OpenNow({ query }) {
   return (
-    <section className="card form-stack" aria-labelledby="lookup-heading">
-      <h2 id="lookup-heading">Look up a pass</h2>
-      <p className="muted small">To see whose a pass is, cancel a lost one, or give someone a fresh QR.</p>
-      <form
-        className="code-form"
-        aria-label="Look up a pass"
-        onSubmit={codeForm.handleSubmit(({ code }) => lookup.mutate(code))}
-        noValidate
+    <Card title="Open now" subtitle="Check-in opens 3 hours before a slot starts and closes when it ends.">
+      <QueryView
+        query={query}
+        loadingLabel="Loading open slots"
+        isEmpty={(data) => data.openSlots.length === 0}
+        empty={<Empty title="No slots open right now" />}
       >
-        <TextField
-          label="Pass code"
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          error={codeForm.formState.errors.code}
-          {...codeForm.register('code')}
-        />
-        <button type="submit" disabled={lookup.isPending}>
-          Look up
-        </button>
-      </form>
-      {lookup.isError && <ErrorState error={lookup.error} />}
-      {notice && (
-        <p className="success" role="status">
-          {notice}
-        </p>
-      )}
-      {found && (
-        <PassDetails
-          key={`${found.pass.id}-${found.pass.status}`}
-          found={found}
-          onRevoked={(pass) => {
-            setFound({ ...found, pass });
-            setNotice('Pass cancelled. It will be refused at every gate.');
-          }}
-          onReissued={(pass) => {
-            setFound(null);
-            codeForm.reset();
-            setNotice(
-              `New pass issued (version ${pass.version}). The holder's My schedule shows the new QR and code now; the old ones no longer work.`,
-            );
-          }}
-        />
-      )}
-    </section>
+        {(data) => (
+          <>
+            <ul className="slot-meters" aria-label="Slots open now">
+              {data.openSlots.map((slot) => (
+                <OpenSlot key={slot.id} slot={slot} />
+              ))}
+            </ul>
+            {data.openSlotCount > data.openSlots.length && (
+              <p className="muted small">
+                The first {number.format(data.openSlots.length)} of {number.format(data.openSlotCount)} open slots.
+              </p>
+            )}
+          </>
+        )}
+      </QueryView>
+    </Card>
   );
 }
 
-function PassDetails({ found: { pass, checkedInToday }, onRevoked, onReissued }) {
-  const [action, setAction] = useState(null);
-  const revokeForm = useForm({ resolver: zodResolver(revokeSchema), defaultValues: { reason: '' } });
-  const revoke = useMutation({
-    mutationFn: ({ reason }) => api(`/passes/${pass.id}/revoke`, { method: 'POST', body: { reason } }),
-    onSuccess: (data) => onRevoked(data.pass),
-  });
-  const reissue = useMutation({
-    mutationFn: () => api(`/passes/${pass.id}/reissue`, { method: 'POST' }),
-    onSuccess: (data) => onReissued(data.pass),
-  });
-  const active = pass.status === 'active';
-
+function OpenSlot({ slot }) {
+  const share = slot.withPass > 0 ? `${Math.min(slot.checkedIn / slot.withPass, 1) * 100}%` : '0%';
+  const noPass = slot.registered - slot.withPass;
   return (
-    <div className="pass-details">
-      <p>
-        <strong>{pass.holder.name}</strong> · {ROLE_LABELS[pass.holder.role] ?? pass.holder.role}
+    <li className="slot-meter">
+      <p className="slot-meter-head">
+        <strong>{slot.event.title}</strong>
+        <span className="small">
+          {number.format(slot.checkedIn)} of {number.format(slot.withPass)} checked in
+        </span>
       </p>
-      <p className="small">
-        {pass.event.title} · {formatTimeRange(pass.slot.startsAt, pass.slot.endsAt)}
+      <p className="muted small">
+        {formatTime(slot.startsAt)}–{formatTime(slot.endsAt)} · {slot.venue.name}
       </p>
-      <p className="small">
-        Pass <code>{pass.code}</code> ·{' '}
-        {active ? `active, version ${pass.version}` : `cancelled${pass.revokeReason ? `: ${pass.revokeReason}` : ''}`}
-      </p>
-      <p className="small">
-        {checkedInToday
-          ? `Checked in today at ${formatTime(checkedInToday.at)} by ${checkedInToday.gate}`
-          : 'Not checked in today'}
-      </p>
-
-      {active && action === null && (
-        <div className="actions">
-          <button type="button" onClick={() => setAction('reissue')}>
-            Issue a new QR
-          </button>
-          <button type="button" className="danger" onClick={() => setAction('revoke')}>
-            Cancel this pass
-          </button>
-        </div>
-      )}
-
-      {action === 'reissue' && (
-        <div className="confirm">
-          <p>Give {pass.holder.name} a new QR and code? The ones they have now stop working at once.</p>
-          <div className="actions">
-            <button className="primary" type="button" disabled={reissue.isPending} onClick={() => reissue.mutate()}>
-              Yes, issue a new one
-            </button>
-            <button type="button" onClick={() => setAction(null)}>
-              Not now
-            </button>
-          </div>
-          {reissue.isError && <ErrorState error={reissue.error} />}
-        </div>
-      )}
-
-      {action === 'revoke' && (
-        <form className="confirm form-stack" onSubmit={revokeForm.handleSubmit((form) => revoke.mutate(form))} noValidate>
-          <p>Cancelling is final: this pass will be refused at every gate, and it can&apos;t be reissued.</p>
-          <TextField label="Reason" error={revokeForm.formState.errors.reason} {...revokeForm.register('reason')} />
-          <div className="actions">
-            <button className="danger" type="submit" disabled={revoke.isPending}>
-              Yes, cancel it
-            </button>
-            <button type="button" onClick={() => setAction(null)}>
-              Keep it
-            </button>
-          </div>
-          {revoke.isError && <ErrorState error={revoke.error} />}
-        </form>
-      )}
-    </div>
+      <div className="hour-bar meter-track" aria-hidden="true">
+        {slot.checkedIn > 0 && <span className="segment segment-pass" style={{ width: share }} />}
+      </div>
+      {noPass > 0 && <p className="muted small">{number.format(noPass)} registered with no pass needed</p>}
+    </li>
   );
 }

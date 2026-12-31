@@ -94,8 +94,8 @@ describe('my schedule', () => {
           pass: { ...activePass, id: 'p4', lastCheckedInAt: '2027-01-15T12:35:00.000Z' },
         }),
         registration({
-          id: 'cancelled',
-          event: event('e5', 'Cancelled One'),
+          id: 'withdrawn',
+          event: event('e5', 'Withdrawn One'),
           pass: { ...activePass, id: 'p5', status: 'revoked', token: null },
         }),
         registration({
@@ -114,7 +114,7 @@ describe('my schedule', () => {
     const row = (title) => within(table).getByRole('link', { name: title }).closest('tr');
     expect(row('Street Play Night')).toHaveTextContent('Ready');
     expect(row('Used One')).toHaveTextContent('Usedat 18:05');
-    expect(row('Cancelled One')).toHaveTextContent('Cancelled');
+    expect(row('Withdrawn One')).toHaveTextContent('Withdrawn');
     expect(row('Ended One')).toHaveTextContent('Ended');
     expect(row('Midnight Jam')).toHaveTextContent('Sat, 16 Jan00:30–02:00');
     expect(row('Midnight Jam')).toHaveTextContent('No pass needed');

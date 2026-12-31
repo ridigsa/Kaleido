@@ -229,7 +229,7 @@ describe('footfall', () => {
     }
     const arrived = await registered(api, await createUser('visitor', 'Arrived Visitor'), event.id, slotId);
     await registered(api, await createUser('visitor', 'No-show Visitor'), event.id, slotId);
-    const scan = await api('/check-ins', { token: club.token, body: { token: arrived.pass.token, gate: 'Main Gate' } });
+    const scan = await api('/check-ins', { token: admin.token, body: { token: arrived.pass.token } });
     assert.equal(scan.status, 201);
 
     const res = await api(`/events/${event.id}/footfall`, { token: club.token });

@@ -11,7 +11,7 @@ flowchart LR
     O[Clubs and departments]
     V[Vendors]
     A[Admins]
-    G[Gate staff]
+    G[Gate: the fest admins]
   end
 
   subgraph Client["React client (Vite)"]
@@ -151,14 +151,14 @@ erDiagram
     text code UK
     int version
     text nonce
-    pass_status status "revoked is final"
+    pass_status status "no new revokes"
   }
   check_ins {
     bigint id PK
     uuid pass_id FK
     uuid event_id FK
     date checked_in_on "IST, UNIQUE with pass and event"
-    text gate
+    text gate "defaults to Main gate"
   }
   wallets {
     uuid id PK
@@ -267,34 +267,34 @@ The QR shows `KLP1.<pass id>.<version>.<expiry>.<nonce>.<signature>`:
 
 - **Signature:** HMAC-SHA256 with a key derived (HKDF, `pass-token-signing-v1`) from the server secret. It is separate from the DoSM desk QR key and the JWT key, so one kind of token can never stand in for another. It is compared in constant time.
 - **Expiry:** the end of the slot.
-- **Version and nonce:** stored on the pass. **Reissuing** adds 1 to the version and draws a new nonce and a new typed code, so every earlier QR and code stops working. **Revoking** is final, and the `passes_guard` trigger refuses any change after it.
+- **Version and nonce:** stored on the pass. **Reissuing** adds 1 to the version and draws a new nonce and a new typed code, so every earlier QR and code stops working. There is no cancelling a pass, as there is none for a registration. A few passes were withdrawn before that rule; they stay refused, and the `passes_guard` trigger refuses any change to them.
 - The token is rebuilt from the stored row whenever the holder opens their pass, so it doesn't need to be stored. Only the holder can open it; anyone else gets 404.
 
 ### Check-in at the gate
 
 ```mermaid
 sequenceDiagram
-  actor Gate as Gate staff (host or admin)
+  actor Gate as Fest admin at the gate
   participant API
   participant DB as PostgreSQL
-  Gate->>API: POST /check-ins { token, gate }
+  Gate->>API: POST /check-ins { token }
   API->>API: format + HMAC (constant time)<br/>forged → 400, audited
   API->>DB: BEGIN, then SELECT pass ... FOR SHARE
-  Note right of DB: a revoke or reissue now waits<br/>until this check-in is done
-  API->>API: host's own event? active?<br/>current version and nonce? not expired?<br/>within 3 h before start until end?
+  Note right of DB: a reissue now waits<br/>until this check-in is done
+  API->>API: active? current version and nonce?<br/>not expired? within 3 h before start until end?
   API->>DB: INSERT INTO check_ins ... ON CONFLICT<br/>(pass, event, IST day) DO NOTHING
   alt row inserted
     DB-->>API: check-in
     API-->>Gate: 201 admitted
   else already there
     API->>DB: SELECT today's check-in
-    API-->>Gate: 409 Already checked in at 18:02 by North Gate
+    API-->>Gate: 409 Already checked in at 18:02
   end
   Note over API,DB: every refusal is written to audit_log<br/>in the same transaction, which commits
 ```
 
 - **Once per day:** `UNIQUE (pass_id, event_id, checked_in_on)`, where `checked_in_on` is the date on the campus clock (Asia/Kolkata). When 20 gates scan one pass at once, one insert wins. The other 19 wait for it to commit, then find its row. `src/modules/events/check-in.test.js` checks this.
-- **Manual fallback:** gate staff can look up a pass and check it in by the code printed under the QR. Codes are rate-limited more strictly than QR scans (30 per minute per account) because they are short enough to guess.
+- **Manual fallback:** the admins at the gate can look up a pass and check it in by the code printed under the QR. Codes are rate-limited more strictly than QR scans (30 per minute per account) because they are short enough to guess.
 
 ### Footfall
 
@@ -375,7 +375,7 @@ flowchart LR
 
 `App.jsx` holds the routes. `Allowed` wraps each page that needs a permission and shows "not available for your account" otherwise. The permission list comes from `GET /api/auth/me`, which builds it with the same `permissionsFor` the server checks against, so the menu and the guards can't drift from the server. They are a convenience only: the server checks every request.
 
-Organiser pages (bookings, event management, gate), the wallet and the DoSM desk are loaded only when first opened. Attendees never download the organiser pages. The QR reader (jsqr with the camera component) is a 132 kB chunk of its own, shared by the gate page and the Coupons page, which loads it only when Collect is pressed.
+Organiser and admin pages (bookings, event management, the gate), the wallet and the DoSM desk are loaded only when first opened. Attendees never download the organiser pages. The QR reader (jsqr with the camera component) is a 132 kB chunk of its own, shared by the gate page and the Coupons page, which loads it only when Collect is pressed.
 
 ### Server state and forms
 
@@ -397,8 +397,7 @@ Every date and time is shown on the campus clock, `Asia/Kolkata`, whatever the d
 
 ```mermaid
 stateDiagram-v2
-  [*] --> NoGate: first visit
-  NoGate --> Ready: gate named (kept on this device)
+  [*] --> Ready
   Ready --> Checking: QR read or code typed
   Checking --> Admitted: 201
   Checking --> Refused: 4xx with its code
@@ -413,6 +412,8 @@ stateDiagram-v2
 - **Safe to retry:** if the API can't be reached, the card says so and that a second try can never admit anyone twice. The database's one-check-in-per-day constraint is what makes that true.
 - **Readable at arm's length:** the cards are full-width green or red with a large title. White text measures 5.0:1 on the green and 6.5:1 on the red; WCAG AA needs 4.5:1. The title says the outcome in words, so colour is never the only signal.
 - **Camera fallback:** the camera needs a secure page (localhost or HTTPS) and the user's permission. When either is missing the screen says which, and the typed code works the same way.
+- **The day at a glance:** checked in today, slots open and pass holders still to come sit at the top, and beside the scanner each open slot shows how many of its pass holders are in. `GET /api/check-ins/today` gives all of it; the page asks again every 30 seconds and after each admission.
+- **No gate name:** an earlier version asked each device to name its gate. The fest has one gate team, so check-ins are recorded at `Main gate` unless a name is sent.
 
 ### Footfall
 
@@ -438,9 +439,10 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Capacity is copied onto the slot and kept in step by triggers | The CHECK needs the limit on the same row as the counter. Triggers keep the copy correct after moves and room changes. |
 | A pass is issued by a trigger | The pass rules can't be skipped, and the pass exists in the same transaction as the registration. |
 | Signed tokens with a version and nonce, rebuilt on read | A scanner can reject a forged QR without the database. Reissuing invalidates old screenshots, and there's no token store to leak. |
-| `FOR SHARE` on the pass during check-in | A revoke or reissue can't slip in between "checked active" and "recorded the check-in". |
-| `ON CONFLICT DO NOTHING` for duplicate check-ins | The unique constraint still decides. Doing it this way lets the refusal be audited in a transaction that commits, and the error names the earlier gate and time. |
-| Organisers and admins check people in, each organiser only at their own events | Gate access follows event ownership. Another club's pass is refused (403), and its code is not found (404). |
+| `FOR SHARE` on the pass during check-in | A reissue can't slip in between "checked active" and "recorded the check-in". |
+| `ON CONFLICT DO NOTHING` for duplicate check-ins | The unique constraint still decides. Doing it this way lets the refusal be audited in a transaction that commits, and the error gives the earlier time. |
+| Only the fest admins check people in; organisers look up and reissue passes for their own events | The gate is one team at the fest entrance, not a desk per club. An organiser still helps their own attendees with a lost QR, and sees only a first name and student ID; another club's pass code is not found (404). |
+| No cancelling a pass | It matches registrations, which can't be cancelled or refunded. Reissuing covers a lost or leaked QR. |
 | `club` role covers clubs and departments, told apart by `users.org_type` | They have the same permissions. One role keeps the permission table small. |
 | Visitors have a wallet; clubs and departments don't | Visitors top up to buy coupons and pay for paid events. Clubs are funded by the students' union outside the app, so a club wallet would only ever show nothing. |
 | Wallet history pages by ledger entry id, not by page number | Entry ids only grow, so a page that starts "before entry 812" never repeats or skips a line while new payments arrive. |

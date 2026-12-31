@@ -41,11 +41,11 @@ export function assignLanes(items) {
   return { placed, lanes: Math.max(1, laneEnds.length) };
 }
 
-/** What a pass is for its holder right now. */
+/** What a pass is for its holder right now. Passes can't be cancelled; a few old ones were withdrawn. */
 export function passState(registration) {
   const { pass, slot } = registration;
   if (!pass) return 'none';
-  if (pass.status === 'revoked') return 'cancelled';
+  if (pass.status === 'revoked') return 'withdrawn';
   if (pass.lastCheckedInAt) return 'used';
   if (slot.hasEnded) return 'ended';
   return 'ready';

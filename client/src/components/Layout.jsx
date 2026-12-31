@@ -36,7 +36,7 @@ const PAGES = {
 const PANELS = {
   student: ['events', 'schedule', 'passes', 'wallet', 'coupons', 'map', 'profile'],
   visitor: ['events', 'passes', 'coupons', 'transactions', 'map', 'profile'],
-  club: ['myEvents', 'eventRequests', 'gate', 'events', 'profile'],
+  club: ['myEvents', 'eventRequests', 'events', 'profile'], // the gate is run by the fest admins
   // Stalls are paid outside the app, with paper coupons or by UPI.
   vendor: ['events', 'profile'],
   admin: ['bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],

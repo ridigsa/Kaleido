@@ -168,8 +168,8 @@ describe('the error log', () => {
 test('passwords, tokens, QR payloads and pass codes never reach the log', async () => {
   const password = `Pw-${randomUUID()}`;
   const student = await createUser('student', 'Logging Test Student', null, { password });
-  const vendor = await createUser('vendor', 'Logging Test Stall Owner', 'Logging Stall');
-  const club = await createUser('club', 'Logging Test Gate Club', 'Logging Gate Club');
+  const admin = await createUser('admin', 'Logging Test Gate Admin');
+  const club = await createUser('club', 'Logging Test Club', 'Logging Club');
   const before = log.raw.length;
 
   const login = await api('/auth/login', { body: { email: student.email, password } });
@@ -187,11 +187,12 @@ test('passwords, tokens, QR payloads and pass codes never reach the log', async 
   });
   assert.equal(change.status, 400);
 
-  const payload = `KLD1.${randomBytes(24).toString('base64url')}`;
-  assert.ok((await api('/qr/redeem', { token: vendor.token, body: { payload } })).status >= 400);
+  const payload = `KLC1.${randomBytes(24).toString('base64url')}`;
+  const collect = await api(`/coupons/orders/${randomUUID()}/collect`, { token: student.token, body: { payload } });
+  assert.ok(collect.status >= 400);
 
   const passToken = `KLP1.${randomBytes(24).toString('base64url')}`;
-  const checkIn = await api('/check-ins', { token: club.token, body: { token: passToken, gate: 'North' } });
+  const checkIn = await api('/check-ins', { token: admin.token, body: { token: passToken } });
   assert.ok(checkIn.status >= 400);
 
   const hex = randomBytes(5).toString('hex').toUpperCase();

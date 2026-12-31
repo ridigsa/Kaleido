@@ -22,8 +22,8 @@ export const PERMISSIONS = Object.freeze({
   'event:register':  ['student', 'visitor'],
   'event:manage':    ['club', 'admin'],     // organisers manage their own events, admins any
   'event:review':    ['admin'],             // approve or reject event requests
-  'pass:manage':     ['club', 'admin'],     // revoke or reissue passes for those events
-  'checkin:scan':    ['club', 'admin'],     // check people in at those events
+  'pass:manage':     ['club', 'admin'],     // look up and reissue passes (clubs: their own events)
+  'checkin:scan':    ['admin'],             // the gate is run by the fest admins
   'dashboard:view':  ['admin'],
   'user:manage':     ['admin'],
   'audit:read':      ['admin'],

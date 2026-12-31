@@ -105,7 +105,8 @@ const passCode = z
   .regex(/^[0-9A-F]{5}-?[0-9A-F]{5}$/, 'A pass code is 10 letters and digits, like 3F9A2-7C41B')
   .transform((code) => (code.includes('-') ? code : `${code.slice(0, 5)}-${code.slice(5)}`));
 
-const gate = z.string().trim().min(1).max(80);
+// The gate's name is optional: the fest runs one gate desk, so it defaults.
+const gate = z.string().trim().min(1).max(80).default('Main gate');
 
 export const lookupPassQuery = z.object({ code: passCode });
 
@@ -113,4 +114,4 @@ export const lookupPassQuery = z.object({ code: passCode });
 export const checkInBody = z.object({ token: z.string().min(1).max(300), gate }).strict();
 export const checkInByCodeBody = z.object({ code: passCode, gate }).strict();
 
-export const revokePassBody = z.object({ reason: z.string().trim().min(3, 'Give a reason').max(500) }).strict();
+export const gateTodayQuery = z.object({ eventId: z.uuid().optional() }).strict();

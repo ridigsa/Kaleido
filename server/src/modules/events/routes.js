@@ -50,13 +50,16 @@ export const passesRouter = Router();
 passesRouter.use(authenticate);
 
 // Before /:id, which would otherwise read "lookup" as a pass id.
-passesRouter.get('/lookup', requirePermission('checkin:scan'), codeLimit, controller.lookupPass);
+passesRouter.get('/lookup', requirePermission('pass:manage'), codeLimit, controller.lookupPass);
 passesRouter.get('/:id', requirePermission('event:register'), controller.myPass);
-passesRouter.post('/:id/revoke', requirePermission('pass:manage'), controller.revokePass);
+// No revoke: a pass, like a registration, can't be cancelled. Reissuing
+// replaces a lost or leaked QR.
 passesRouter.post('/:id/reissue', requirePermission('pass:manage'), controller.reissuePass);
 
+// The gate: admins only.
 export const checkInsRouter = Router();
 checkInsRouter.use(authenticate, requirePermission('checkin:scan'));
 
+checkInsRouter.get('/today', controller.gateToday);
 checkInsRouter.post('/', scanLimit, controller.checkIn);
 checkInsRouter.post('/by-code', codeLimit, controller.checkInByCode);

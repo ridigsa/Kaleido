@@ -162,7 +162,8 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Browse events, open event pages and posters | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Register for event slots, see my schedule and passes | ✓ | ✓ | | | | |
 | Edit events and posters; once approved, add slots and see footfall (clubs: their own; admins: all) | | | ✓ | | ✓ | |
-| Revoke and reissue passes; check people in (clubs: at their own events; admins: all) | | | ✓ | | ✓ | |
+| Look up a pass and issue a new QR (clubs: their own events; admins: all) | | | ✓ | | ✓ | |
+| Check people in at the gate | | | | | ✓ | |
 | Dashboard, users, audit log | | | | | ✓ | |
 
 ## Web app
@@ -173,7 +174,7 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 | --- | --- |
 | Student | Events, My schedule, My passes, Wallet, Coupons, Campus map, Profile |
 | Visitor | Events, My passes, Coupons, Transactions, Campus map, Profile |
-| Club or department | My events, Event requests, Gate check-in, Events, Profile |
+| Club or department | My events, Event requests, Events, Profile |
 | Vendor | Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
 | Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
@@ -184,11 +185,11 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | --- | --- | --- | --- |
 | Events | `/events` | Everyone | Search, chips for each fest day still to come and for the kind (headliners, clubs, departments), and a switch to group by club. Headliners (a slot in the main auditorium or on the library lawn) get their own row first. Each tile shows seats left, Filling fast or Full. A click opens the event in a drawer to register; the filters and the open event are kept in the URL |
 | Event page | `/events/:id` | Everyone | Poster, slots and seats left; attendees register for a slot. For a paid event the fee is shown as paid from the wallet, and Register asks once more ("Pay ₹150 and register") before any money moves; too little balance links to the wallet. Organisers see registered/capacity and the 95% warning |
-| My schedule | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used, Ended or Cancelled. A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
+| My schedule | `/schedule` | Students, visitors | A timeline for each fest day from 09:00 to 02:00 (a slot after midnight sits with the evening before), the next event with an Open pass button, and every registration with its pass: Ready, Used or Ended (or Withdrawn, for the few passes cancelled before passes stopped being cancellable). A pass opens full screen as a QR with its typed code. Registrations can't be cancelled |
 | My events / Manage events | `/manage` | Clubs, admins | Live now, seats filled and registrations across the club's events. Each event is a tile with its poster, date, room and where it is: Waiting for approval, Not approved, Draft (approved, no slots), Published, Live or Done. Picking a tile opens it below (`?event=` in the URL): description, poster upload, a table of slots (time, room, capacity, registered, Edit, Remove) with Add a slot, and beside it each slot's check-ins against registrations with the 95% full notes. A Mine / All clubs switch shows every club's upcoming events, read-only. Admins see the requests waiting for them first, then every upcoming event, and manage any of them the same way |
 | Event requests | `/requests` | Clubs | Pending, approved and rejected counts; a form to request an event (name, type, details, fee, student passes, an optional preferred day and time, and an optional poster, uploaded once the request is in); how it works (apply, an admin approves, book a room); each request with its date and status, the admin's note on a rejection and Book a room once approved; the room bookings still to come. `/manage/new` opens it too |
 | Manage event | `/manage/:id` | Clubs, admins | Where the request stands: an admin approves it here, or turns it down with a note the club then sees. Edit details and upload a poster; once approved, book a room, add, move or remove slots, and see footfall by slot and by hour. The fee is fixed once approved |
-| Gate | `/gate` | Clubs, admins | Check people in by camera or typed code; look up a pass to cancel it or issue a new QR |
+| Gate check-in | `/gate` | Admins | Checked in today, slots open and pass holders still to come. Check people in by camera or typed code, with a large green or red result and Next person. Beside it, the slots open now (from 3 hours before they start until they end), each with how many of its pass holders are in. Look up a pass by its code to see whose it is and issue a new QR; a pass can't be cancelled |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests (linked from Event requests); admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick one of your approved events, a time (an event's preferred time fills in) and a headcount, see the free rooms, send a request |
 | My passes | `/passes` | Students, visitors | The next pass large, with its backup code, and every pass with its state; a pass opens full screen. `/qr` opens it too |
@@ -196,7 +197,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Coupons | `/coupons` | Students, visitors | Orders waiting at the DoSM desk, coupons collected and what they are worth. Waiting orders come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. If the camera won't work, the six-character code under the desk QR can be typed instead. DoSM then hands over a paper coupon, which is what a stall takes; each collected coupon shows its value, when it was collected, its last day and its code. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Expired coupons are listed last. No refunds |
 | Coupon desk | `/desk` | DoSM | The desk QR, large, renewed every 20 seconds (each lasts 30) with a countdown, and under it a six-character code to type for a phone whose camera won't work; what was handed over in the last 12 hours with the buyer's first name, refreshed every 5 seconds; each offer with its waiting and collected counts, a button to close or reopen it, and a form for a new one (name, ₹10 to ₹2,000, order-by date and time on the campus clock). Closed and ended offers fold away under their own heading |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
-| Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (the DoSM desk: first name; an event's organisers at the gate: full name); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
+| Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (the DoSM desk: first name; the admins at the gate: full name; an event's organisers: first name and student ID); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
 
 Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
@@ -206,10 +207,10 @@ Every screen has a loading, an empty and an error state. An error shows the serv
 After `npm run seed`, three approved demo events are listed. Open Mic Evening starts within the hour, and check-in opens 3 hours before a slot, so its gate is open straight away.
 
 1. Sign in as the student, open Open Mic Evening and register. On My schedule, Up next has an Open pass button that shows the pass QR and its code.
-2. In another browser (or a private window), sign in as the club and open **Gate**. Name the gate, then type the student's code. The card turns green: "Admitted".
-3. Type the same code again. The card turns red and says when and at which gate the pass was already used.
+2. In another browser (or a private window), sign in as the admin and open **Gate check-in**. Type the student's code. The card turns green: "Admitted", and Checked in today goes up by one.
+3. Type the same code again. The card turns red and says when the pass was already used.
 4. Under "Look up a pass", find the code and issue a new QR. The old code now gives "No such pass", and the student's schedule shows the new one.
-5. Open **My events** and pick Open Mic Evening to see the check-in beside its slots; **Hour by hour** opens the full footfall tables.
+5. Sign in as the club, open **My events** and pick Open Mic Evening to see the check-in beside its slots; **Hour by hour** opens the full footfall tables.
 
 The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
 
@@ -279,11 +280,11 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/events/:id/slots/:slotId/register` | student, visitor | Register; for a paid event the fee comes out of the wallet in the same transaction. The response carries `feePaise` and the pass QR when there is one |
 | `GET` | `/api/events/:id/footfall` | host, admin | Footfall per slot and per hour |
 | `GET` | `/api/passes/:id` | the holder | My pass with its QR token |
-| `GET` | `/api/passes/lookup?code=` | host, admin | Find a pass by the code under its QR |
-| `POST` | `/api/passes/:id/revoke` | host, admin | Revoke for good (`{ reason }`) |
+| `GET` | `/api/passes/lookup?code=` | host, admin | Find a pass by the code under its QR. Admins get the holder's full name; the host gets their first name and student ID |
 | `POST` | `/api/passes/:id/reissue` | host, admin | New QR and code; the old ones stop working |
-| `POST` | `/api/check-ins` | host, admin | Check in a scanned QR (`{ token, gate }`) |
-| `POST` | `/api/check-ins/by-code` | host, admin | Check in by typed code (`{ code, gate }`) |
+| `POST` | `/api/check-ins` | admin | Check in a scanned QR (`{ token }`) |
+| `POST` | `/api/check-ins/by-code` | admin | Check in by typed code (`{ code }`) |
+| `GET` | `/api/check-ins/today` | admin | Check-ins today, slots open now and pass holders still to come; the first 50 open slots with their passes and check-ins (`?eventId=` narrows them) |
 
 Send the token as `Authorization: Bearer <token>`.
 
@@ -454,10 +455,9 @@ Errors you will see:
 | `409 booking_has_slots` | Move the event slots out before cancelling this booking |
 | `409 event_settings_locked` | Student passes can't change after registrations |
 | `400 pass_invalid` | Forged, edited or unreadable QR |
-| `409 pass_revoked` / `pass_superseded` / `pass_expired` | Revoked; replaced by a reissue; the slot has ended |
+| `409 pass_revoked` / `pass_superseded` / `pass_expired` | Withdrawn (from before passes stopped being cancellable); replaced by a reissue; the slot has ended |
 | `409 check_in_not_open` | Too early: check-in opens 3 hours before the slot |
-| `409 already_checked_in` | Already checked in today; the message says when and at which gate |
-| `403 not_your_event` | The pass is for another organiser's event |
+| `409 already_checked_in` | Already checked in today; the message says when |
 
 ## Race test
 
@@ -523,7 +523,7 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - Every slot sits inside an approved booking held by the host, and slots in one booking can't overlap (an exclusion constraint), so a room is never double-filled. A booking holding slots can't be cancelled.
 - A room's capacity change reaches every upcoming slot in it, and is refused if a slot would hold more people than seats.
 - The pass rule (visitor, paid, student passes on) is applied by a trigger, and the student-pass setting locks once anyone registers.
-- A pass's version only goes up by one with a new nonce, and revoking is final. A pass checks in at most once per event per campus day (`UNIQUE`); the check-in log is append-only.
+- A pass's version only goes up by one with a new nonce. There is no cancelling a pass, as there is none for a registration; a pass withdrawn before that rule is still refused. A pass checks in at most once per event per campus day (`UNIQUE`); the check-in log is append-only.
 
 **Accounts and sessions**
 - Passwords are hashed with scrypt on Node's worker thread pool, so a burst of logins doesn't block other requests.

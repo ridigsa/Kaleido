@@ -17,10 +17,38 @@ vi.mock('../components/CameraScanner.jsx', () => ({
 }));
 
 const admission = {
-  checkIn: { id: 'c1', at: '2030-01-15T12:32:00.000Z', gate: 'OAT Gate', method: 'qr' },
+  checkIn: { id: 'c1', at: '2030-01-15T12:32:00.000Z', gate: 'Main gate', method: 'qr' },
   holder: { name: 'Demo Visitor', role: 'visitor' },
   event: { id: 'e1', title: 'Street Play Night' },
   slot: { id: 's1', startsAt: '2030-01-15T12:30:00.000Z', endsAt: '2030-01-15T14:30:00.000Z' },
+};
+
+const today = {
+  checkedInToday: 128,
+  openSlotCount: 2,
+  stillToCome: 41,
+  openSlots: [
+    {
+      id: 's1',
+      startsAt: '2030-01-15T12:30:00.000Z',
+      endsAt: '2030-01-15T14:30:00.000Z',
+      venue: { name: 'Open Air Theatre', building: 'Main campus' },
+      event: { id: 'e1', title: 'Street Play Night' },
+      registered: 45,
+      withPass: 40,
+      checkedIn: 3,
+    },
+    {
+      id: 's2',
+      startsAt: '2030-01-15T13:00:00.000Z',
+      endsAt: '2030-01-15T14:00:00.000Z',
+      venue: { name: 'LH-1', building: 'Lecture Hall Complex' },
+      event: { id: 'e2', title: 'Quiz Finals' },
+      registered: 4,
+      withPass: 4,
+      checkedIn: 4,
+    },
+  ],
 };
 
 const gatePass = (overrides) => ({
@@ -28,8 +56,6 @@ const gatePass = (overrides) => ({
   code: '3F9A2-7C41B',
   status: 'active',
   version: 1,
-  revokedAt: null,
-  revokeReason: null,
   holder: { id: 'u-visitor', name: 'Demo Visitor', role: 'visitor' },
   event: { id: 'e1', title: 'Street Play Night' },
   slot: { id: 's1', startsAt: '2030-01-15T12:30:00.000Z', endsAt: '2030-01-15T14:30:00.000Z' },
@@ -37,13 +63,13 @@ const gatePass = (overrides) => ({
 });
 
 const posts = (calls) => calls.filter((call) => call.method === 'POST');
+const todayCalls = (calls) => calls.filter((call) => call.path === '/api/check-ins/today');
 
-async function openGate(routes, { gate = 'OAT Gate' } = {}) {
-  if (gate) localStorage.setItem('kaleido.gate', gate);
-  const calls = fakeApi({ ...signedInAs(users.club), ...routes });
+async function openGate(routes) {
+  const calls = fakeApi({ ...signedInAs(users.admin), 'GET /api/check-ins/today': () => today, ...routes });
   const user = userEvent.setup();
   renderApp('/gate');
-  await screen.findByRole('heading', { name: 'Gate' });
+  await screen.findByRole('heading', { name: 'Gate check-in' });
   return { calls, user };
 }
 
@@ -62,8 +88,9 @@ describe('gate', () => {
     const result = await screen.findByRole('alert', { name: 'Admitted' });
     expect(result).toHaveTextContent('Demo Visitor');
     expect(result).toHaveTextContent('Visitor · Street Play Night');
-    expect(result).toHaveTextContent('checked in at 18:02 by OAT Gate');
-    expect(posts(calls)[0].body).toEqual({ code: '3f9a27c41b', gate: 'OAT Gate' });
+    expect(result).toHaveTextContent('Tue, 15 Jan, 18:00–20:00 · checked in at 18:02Next person');
+    expect(result).not.toHaveTextContent('Main gate');
+    expect(posts(calls)[0].body).toEqual({ code: '3f9a27c41b' });
 
     const next = within(result).getByRole('button', { name: 'Next person' });
     expect(next).toHaveFocus();
@@ -73,14 +100,13 @@ describe('gate', () => {
   });
 
   it.each([
-    ['already_checked_in', 409, 'Already checked in', 'Already checked in at 18:02 by OAT Gate'],
-    ['pass_revoked', 409, 'Pass cancelled', 'This pass has been revoked'],
+    ['already_checked_in', 409, 'Already checked in', 'Already checked in at 18:02'],
+    ['pass_revoked', 409, 'Pass withdrawn', 'This pass was withdrawn'],
     ['pass_superseded', 409, 'Replaced by a newer pass', 'A newer version of this pass was issued'],
     ['pass_expired', 409, 'Slot has ended', 'This pass is for a slot that has ended'],
     ['check_in_not_open', 409, 'Too early', 'Check-in for this slot opens at 15:30'],
     ['pass_invalid', 400, 'Not a Kaleido pass', 'This is not a valid Kaleido pass'],
-    ['not_your_event', 403, 'Not your event', 'This pass is for an event run by another organiser'],
-    ['pass_not_found', 404, 'No such pass', 'No pass with that code for your events'],
+    ['pass_not_found', 404, 'No such pass', 'No pass with that code'],
   ])('shows %s as a red result with the reason', async (code, status, title, message) => {
     const { user } = await openGate({
       'POST /api/check-ins/by-code': () => apiError(status, code, message, { requestId: `req-${code}` }),
@@ -113,7 +139,7 @@ describe('gate', () => {
     expect(screen.getByText('Camera paused')).toBeInTheDocument();
     expect(posts(calls)[0]).toMatchObject({
       path: '/api/check-ins',
-      body: { token: 'KLP1.p1.1.1800000000.nonce.sig', gate: 'OAT Gate' },
+      body: { token: 'KLP1.p1.1.1800000000.nonce.sig' },
     });
 
     await user.click(screen.getByRole('button', { name: 'Next person' }));
@@ -124,19 +150,62 @@ describe('gate', () => {
     expect(posts(calls)).toHaveLength(1);
   });
 
-  it('needs a gate name before checking anyone in, and remembers it', async () => {
-    const { calls, user } = await openGate({ 'POST /api/check-ins/by-code': () => admission }, { gate: null });
+  it('has no gate name to set: anyone can check in straight away', async () => {
+    const { calls, user } = await openGate({ 'POST /api/check-ins/by-code': () => admission });
 
+    expect(screen.queryByLabelText('Gate name')).not.toBeInTheDocument();
     await typeCode(user, '3F9A2-7C41B');
-    expect(await screen.findByText('Name this gate first, like “OAT Gate”')).toBeInTheDocument();
-    expect(posts(calls)).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Gate name'), 'Main Gate');
-    await user.click(screen.getByRole('button', { name: 'Check in' }));
 
     await screen.findByRole('alert', { name: 'Admitted' });
-    expect(posts(calls)[0].body.gate).toBe('Main Gate');
-    expect(localStorage.getItem('kaleido.gate')).toBe('Main Gate');
+    expect(posts(calls)[0].body).not.toHaveProperty('gate');
+  });
+});
+
+describe("the gate's day", () => {
+  it('shows today’s check-ins, the slots open now and how many are still to come', async () => {
+    await openGate({});
+
+    const stats = await screen.findByText('128');
+    expect(stats.closest('.stat-card')).toHaveTextContent('Checked in today');
+    expect(screen.getByText('Slots open').closest('.stat-card')).toHaveTextContent('2');
+    expect(screen.getByText('Still to come').closest('.stat-card')).toHaveTextContent('41');
+
+    const slots = within(screen.getByRole('list', { name: 'Slots open now' })).getAllByRole('listitem');
+    expect(slots.map((slot) => slot.querySelector('strong').textContent)).toEqual(['Street Play Night', 'Quiz Finals']);
+    expect(slots[0]).toHaveTextContent('3 of 40 checked in');
+    expect(slots[0]).toHaveTextContent('18:00–20:00 · Open Air Theatre');
+    expect(slots[0]).toHaveTextContent('5 registered with no pass needed');
+    expect(slots[1]).toHaveTextContent('4 of 4 checked in');
+    expect(slots[1]).not.toHaveTextContent('no pass needed');
+  });
+
+  it('counts again after someone is let in', async () => {
+    const { calls, user } = await openGate({ 'POST /api/check-ins/by-code': () => admission });
+    await screen.findByText('128');
+    const before = todayCalls(calls).length;
+
+    await typeCode(user, '3F9A2-7C41B');
+    await screen.findByRole('alert', { name: 'Admitted' });
+
+    await waitFor(() => expect(todayCalls(calls).length).toBe(before + 1));
+  });
+
+  it('says when no slot is open', async () => {
+    await openGate({
+      'GET /api/check-ins/today': () => ({ ...today, openSlotCount: 0, stillToCome: 0, openSlots: [] }),
+    });
+    expect(await screen.findByText('No slots open right now')).toBeInTheDocument();
+  });
+});
+
+describe('who runs the gate', () => {
+  it.each([['club'], ['student'], ['vendor']])('a %s account cannot open it', async (role) => {
+    const calls = fakeApi({ ...signedInAs(users[role]) });
+    renderApp('/gate');
+
+    expect(await screen.findByText('This page is not available for your account')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Gate check-in' })).not.toBeInTheDocument();
+    expect(todayCalls(calls)).toHaveLength(0);
   });
 });
 
@@ -153,31 +222,44 @@ describe('looking up a pass', () => {
     return setup;
   }
 
-  it('cancels a pass only with a reason', async () => {
-    const { calls, user } = await lookUp({
-      'POST /api/passes/:id/revoke': ({ body }) => ({ pass: gatePass({ status: 'revoked', revokeReason: body.reason }) }),
+  it('shows whose pass it is, with no way to cancel it', async () => {
+    await lookUp({});
+
+    const details = screen.getByText('Demo Visitor').closest('.pass-details');
+    expect(details).toHaveTextContent('Demo Visitor · Visitor');
+    expect(details).toHaveTextContent('Pass 3F9A2-7C41B · version 1');
+    expect(
+      within(details)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Issue a new QR']);
+    expect(screen.queryByRole('button', { name: /cancel/i })).not.toBeInTheDocument();
+  });
+
+  it('says when the pass was already used today', async () => {
+    await openGate({
+      'GET /api/passes/lookup': () => ({
+        pass: gatePass(),
+        checkedInToday: { id: 'c1', at: '2030-01-15T12:32:00.000Z', gate: 'Main gate', method: 'qr' },
+      }),
     });
+    const user = userEvent.setup();
+    const form = screen.getByRole('form', { name: 'Look up a pass' });
+    await user.type(within(form).getByLabelText('Pass code'), '3F9A2-7C41B');
+    await user.click(within(form).getByRole('button', { name: 'Look up' }));
 
-    await user.click(screen.getByRole('button', { name: 'Cancel this pass' }));
-    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
-    expect(await screen.findByText('Give a reason')).toBeInTheDocument();
-    expect(posts(calls)).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Reason'), 'Reported lost');
-    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
-
-    expect(await screen.findByText(/cancelled: Reported lost/)).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Pass cancelled. It will be refused at every gate.');
-    expect(screen.queryByRole('button', { name: 'Issue a new QR' })).not.toBeInTheDocument();
-    expect(posts(calls)[0]).toMatchObject({ path: '/api/passes/p1/revoke', body: { reason: 'Reported lost' } });
+    expect(await screen.findByText('Checked in today at 18:02')).toBeInTheDocument();
   });
 
   it('issues a new QR after a confirmation', async () => {
     const { calls, user } = await lookUp({
-      'POST /api/passes/:id/reissue': () => ({ pass: { id: 'p1', version: 2, status: 'active', reissuedAt: '2030-01-15T12:00:00.000Z' } }),
+      'POST /api/passes/:id/reissue': () => ({
+        pass: { id: 'p1', version: 2, status: 'active', reissuedAt: '2030-01-15T12:00:00.000Z' },
+      }),
     });
 
     await user.click(screen.getByRole('button', { name: 'Issue a new QR' }));
+    expect(screen.getByText(/Give Demo Visitor a new QR and code\?/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Yes, issue a new one' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('New pass issued (version 2).');

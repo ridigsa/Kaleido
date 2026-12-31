@@ -341,13 +341,14 @@ export async function findPassOfHolder(db, passId, userId) {
 
 /**
  * A pass by id or by code, with what the gate needs: holder, event, host,
- * slot and whether check-in is open. `lock` is 'SHARE' (check-in: a revoke
- * or reissue waits until this check-in is done) or 'UPDATE' (revoke, reissue).
+ * slot and whether check-in is open. `lock` is 'SHARE' (check-in: a reissue
+ * waits until this check-in is done) or 'UPDATE' (reissue).
  */
 export async function findPassForGate(db, { passId, code }, { lock } = {}) {
   const { rows } = await db.query(
     `SELECT p.id, p.code, p.version, p.nonce, p.status, p.revoked_at, p.revoke_reason,
             u.id AS holder_id, u.full_name AS holder_name, u.role AS holder_role,
+            split_part(btrim(u.full_name), ' ', 1) AS holder_first_name, u.student_id AS holder_student_id,
             s.id AS slot_id, s.starts_at, s.ends_at,
             now() < s.starts_at - interval '3 hours' AS too_early,
             now() >= s.ends_at AS ended,
@@ -362,14 +363,6 @@ export async function findPassForGate(db, { passId, code }, { lock } = {}) {
     [passId ?? code],
   );
   return rows[0] ?? null;
-}
-
-export async function revokePass(db, passId, { revokedBy, reason }) {
-  await db.query(
-    `UPDATE passes SET status = 'revoked', revoked_by = $2, revoked_at = now(), revoke_reason = $3
-      WHERE id = $1`,
-    [passId, revokedBy, reason],
-  );
 }
 
 /** A new version, nonce and code: every QR and code shown before stops working. */
@@ -399,6 +392,58 @@ export async function insertCheckIn(db, { passId, gate, method, checkedInBy }) {
     [passId, gate, method, checkedInBy],
   );
   return rows[0] ?? null;
+}
+
+/** How many passes were checked in today, on the campus calendar, at every event. */
+export async function countCheckInsToday(db) {
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS n FROM check_ins
+      WHERE checked_in_on = (now() AT TIME ZONE '${FEST_TIME_ZONE}')::date`,
+  );
+  return rows[0].n;
+}
+
+const OPEN_NOW = `now() >= s.starts_at - interval '3 hours' AND now() < s.ends_at`;
+
+/**
+ * Across every event: how many slots are taking check-ins now, and how many
+ * of their pass holders haven't come through the gate yet.
+ */
+export async function openSlotTotals(db) {
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS slots,
+            coalesce(sum(greatest(
+              (SELECT count(*) FROM registrations x WHERE x.slot_id = s.id AND x.with_pass)
+                - (SELECT count(DISTINCT c.pass_id) FROM check_ins c WHERE c.slot_id = s.id),
+              0)), 0)::int AS still_to_come
+       FROM event_slots s
+      WHERE ${OPEN_NOW}`,
+  );
+  return rows[0];
+}
+
+/**
+ * The slots taking check-ins now, soonest first: from 3 hours before they
+ * start until they end. Each with its registrations, those holding a pass,
+ * and the passes checked in for it. `eventId` narrows it to one event.
+ */
+export async function listOpenSlots(db, { eventId, limit }) {
+  const { rows } = await db.query(
+    `SELECT s.id AS slot_id, s.starts_at, s.ends_at, s.registered_count AS registered,
+            r.name AS room_name, r.building AS room_building,
+            e.id AS event_id, e.title AS event_title,
+            (SELECT count(*)::int FROM registrations x WHERE x.slot_id = s.id AND x.with_pass) AS with_pass,
+            (SELECT count(DISTINCT c.pass_id)::int FROM check_ins c WHERE c.slot_id = s.id) AS checked_in
+       FROM event_slots s
+       JOIN events e ON e.id = s.event_id
+       JOIN bookings b ON b.id = s.booking_id
+       JOIN rooms r ON r.id = b.room_id
+      WHERE ${OPEN_NOW} AND ($1::uuid IS NULL OR e.id = $1)
+      ORDER BY s.starts_at, e.title, s.id
+      LIMIT $2`,
+    [eventId ?? null, limit],
+  );
+  return rows;
 }
 
 /** Today's check-in for this pass and event (campus calendar), with who scanned it. */

@@ -172,8 +172,8 @@ function NextPassAction({ registration, onOpenPass }) {
       </button>
     );
   }
-  if (state === 'cancelled') {
-    return <p className="warning small">Your pass was cancelled by the organiser. Contact them if you think this is a mistake.</p>;
+  if (state === 'withdrawn') {
+    return <p className="warning small">This pass was withdrawn. Ask the fest admins at the gate if you think this is a mistake.</p>;
   }
   if (state === 'used') return <p className="muted small">Checked in at {formatTime(registration.pass.lastCheckedInAt)}.</p>;
   return <p className="muted small">No pass needed: just turn up.</p>;
@@ -183,7 +183,7 @@ const STATE_LABELS = {
   ready: { text: 'Ready', className: 'tag tag-ok' },
   used: { text: 'Used', className: 'tag' },
   ended: { text: 'Ended', className: 'tag' },
-  cancelled: { text: 'Cancelled', className: 'tag tag-full' },
+  withdrawn: { text: 'Withdrawn', className: 'tag tag-full' },
 };
 
 /** Every registration (or every pass, on My passes) with its pass state and a way to open it. */

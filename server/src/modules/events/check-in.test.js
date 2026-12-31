@@ -1,5 +1,6 @@
-// Passes at the gate: signed QR tokens, revoke and reissue, the once-a-day
-// check-in rule under 20 parallel scans, the code fallback, and who may scan.
+// Passes at the gate: signed QR tokens, reissue, the once-a-day check-in rule
+// under 20 parallel scans, the code fallback, who may scan (admins only), and
+// what the gate sees of today.
 //
 //   npm test        Postgres must be up (npm run db:up)
 
@@ -15,8 +16,8 @@ const PARALLEL = 20;
 
 let api;
 let closeApi;
-let admin;
-let club; // hosts the event and scans at its gates
+let admin; // runs the gate
+let club; // hosts the event; looks up and reissues its passes
 let otherClub;
 let visitor; // visitors always get a pass
 let event;
@@ -41,8 +42,8 @@ async function freshPass() {
   return { holder, pass: registration.pass };
 }
 
-function checkIn(token, { scanner = club, gate = 'Main Gate' } = {}) {
-  return api('/check-ins', { token: scanner.token, body: { token, gate } });
+function checkIn(token, { scanner = admin, gate } = {}) {
+  return api('/check-ins', { token: scanner.token, body: { token, ...(gate && { gate }) } });
 }
 
 async function lastRejection(passId) {
@@ -65,17 +66,17 @@ describe('a valid pass', () => {
     assert.equal((await mine()).pass.lastCheckedInAt, scan.body.checkIn.at);
   });
 
-  test('checks in once, and a second scan says when and where it already did', async () => {
+  test('checks in once, and a second scan says when it already did', async () => {
     const { pass } = await freshPass();
 
-    const first = await checkIn(pass.token, { gate: 'North Gate' });
-    const second = await checkIn(pass.token, { gate: 'South Gate' });
+    const first = await checkIn(pass.token);
+    const second = await checkIn(pass.token);
 
     assert.equal(first.status, 201, JSON.stringify(first.body));
-    assert.equal(first.body.checkIn.gate, 'North Gate');
+    assert.equal(first.body.checkIn.gate, 'Main gate', 'a scan without a gate name gets the default');
     assert.equal(second.status, 409);
     assert.equal(second.body.error.code, 'already_checked_in');
-    assert.match(second.body.error.message, /^Already checked in at \d\d:\d\d by North Gate$/);
+    assert.match(second.body.error.message, /^Already checked in at \d\d:\d\d$/);
     assert.equal((await lastRejection(pass.id)).reason, 'already_checked_in');
   });
 
@@ -114,7 +115,7 @@ describe('a bad token', () => {
     const { rows } = await pool.query(
       `SELECT count(*)::int AS n FROM audit_log
         WHERE action = 'checkin.reject' AND actor_id = $1 AND details->>'reason' = 'bad_signature'`,
-      [club.id],
+      [admin.id],
     );
     assert.ok(rows[0].n >= 3, 'each failed signature check is in the audit log');
   });
@@ -136,23 +137,17 @@ describe('a bad token', () => {
   });
 });
 
-describe('revoke and reissue', () => {
-  test('a revoked pass is refused at the gate, and revoking is final', async () => {
+describe('reissue', () => {
+  test('there is no cancelling a pass', async () => {
     const { pass } = await freshPass();
-
-    const revoke = await api(`/passes/${pass.id}/revoke`, { token: club.token, body: { reason: 'Shared online' } });
-    const scan = await checkIn(pass.token);
-    const reissue = await api(`/passes/${pass.id}/reissue`, { token: club.token, method: 'POST' });
-
-    assert.equal(revoke.status, 200);
-    assert.equal(revoke.body.pass.status, 'revoked');
-    assert.equal(scan.status, 409);
-    assert.equal(scan.body.error.code, 'pass_revoked');
-    assert.equal(reissue.status, 409, 'a revoked pass cannot be brought back');
-    assert.equal((await lastRejection(pass.id)).reason, 'revoked');
+    for (const user of [club, admin]) {
+      const res = await api(`/passes/${pass.id}/revoke`, { token: user.token, body: { reason: 'Shared online' } });
+      assert.equal(res.status, 404);
+    }
+    assert.equal((await checkIn(pass.token)).status, 201, 'the pass still works');
   });
 
-  test('after a reissue the old QR and code fail and the new QR works', async () => {
+  test('after the host reissues it, the old QR and code fail and the new QR works', async () => {
     const { holder, pass } = await freshPass();
 
     const reissue = await api(`/passes/${pass.id}/reissue`, { token: club.token, method: 'POST' });
@@ -163,7 +158,7 @@ describe('revoke and reissue', () => {
     assert.equal(oldScan.status, 409);
     assert.equal(oldScan.body.error.code, 'pass_superseded');
 
-    const oldCode = await api('/check-ins/by-code', { token: club.token, body: { code: pass.code, gate: 'Desk' } });
+    const oldCode = await api('/check-ins/by-code', { token: admin.token, body: { code: pass.code } });
     assert.equal(oldCode.status, 404, 'the old code is gone too');
 
     const fresh = await api(`/passes/${pass.id}`, { token: holder.token });
@@ -173,52 +168,62 @@ describe('revoke and reissue', () => {
 });
 
 describe('the code under the QR', () => {
-  test('gate staff look a pass up by code and check it in, in any case and without the dash', async () => {
+  test('the gate looks a pass up by code and checks it in, in any case and without the dash', async () => {
     const { holder, pass } = await freshPass();
     const typed = pass.code.replace('-', '').toLowerCase();
 
-    const lookup = await api(`/passes/lookup?code=${typed}`, { token: club.token });
-    const byCode = await api('/check-ins/by-code', { token: club.token, body: { code: typed, gate: 'Help Desk' } });
-    const again = await api(`/passes/lookup?code=${pass.code}`, { token: club.token });
+    const lookup = await api(`/passes/lookup?code=${typed}`, { token: admin.token });
+    const byCode = await api('/check-ins/by-code', { token: admin.token, body: { code: typed, gate: 'Help Desk' } });
+    const again = await api(`/passes/lookup?code=${pass.code}`, { token: admin.token });
 
     assert.equal(lookup.status, 200);
-    assert.equal(lookup.body.pass.holder.id, holder.id);
+    assert.deepEqual(lookup.body.pass.holder, { id: holder.id, name: 'Check-in Pass Holder', role: 'visitor' });
     assert.equal(lookup.body.checkedInToday, null);
     assert.equal(byCode.status, 201);
     assert.equal(byCode.body.checkIn.method, 'code');
     assert.equal(again.body.checkedInToday.gate, 'Help Desk');
   });
+
+  test('the host club looks up its own passes, and sees first name and ID only', async () => {
+    const withPasses = await eventWithSlot(api, { club, admin, event: { studentPasses: true } });
+    const student = await createUser('student', 'Meera Iyer');
+    const studentId = `CI${student.id.slice(0, 8).toUpperCase()}`;
+    await pool.query('UPDATE users SET student_id = $2 WHERE id = $1', [student.id, studentId]);
+    const { pass } = await registered(api, student, withPasses.event.id, withPasses.slotId);
+
+    const lookup = await api(`/passes/lookup?code=${pass.code}`, { token: club.token });
+
+    assert.equal(lookup.status, 200);
+    assert.deepEqual(lookup.body.pass.holder, { id: student.id, firstName: 'Meera', studentId, role: 'student' });
+    assert.ok(!JSON.stringify(lookup.body).includes('Iyer'), 'no surname');
+  });
 });
 
 describe('who may check people in', () => {
-  test('students, visitors and vendors are refused (403)', async () => {
+  test('only admins: the host club, students, visitors and vendors are refused (403)', async () => {
     const { pass } = await freshPass();
     const student = await createUser('student', 'Check-in Test Student');
     const vendor = await createUser('vendor', 'Check-in Test Vendor', 'Test Stall');
 
-    for (const scanner of [student, visitor, vendor]) {
+    for (const scanner of [club, student, visitor, vendor]) {
       const res = await checkIn(pass.token, { scanner });
       assert.equal(res.status, 403);
       assert.equal(res.body.error.code, 'forbidden');
+      const typed = await api('/check-ins/by-code', { token: scanner.token, body: { code: pass.code } });
+      assert.equal(typed.status, 403);
     }
+    assert.equal((await api('/check-ins/today', { token: club.token })).status, 403);
+    assert.equal((await checkIn(pass.token)).status, 201, 'an admin checks it in');
   });
 
-  test('another club cannot check in or look up passes for this event', async () => {
+  test('another club cannot look up or reissue passes for this event', async () => {
     const { pass } = await freshPass();
 
-    const scan = await checkIn(pass.token, { scanner: otherClub });
     const lookup = await api(`/passes/lookup?code=${pass.code}`, { token: otherClub.token });
-    const revoke = await api(`/passes/${pass.id}/revoke`, { token: otherClub.token, body: { reason: 'Not mine' } });
+    const reissue = await api(`/passes/${pass.id}/reissue`, { token: otherClub.token, method: 'POST' });
 
-    assert.equal(scan.status, 403);
-    assert.equal(scan.body.error.code, 'not_your_event');
     assert.equal(lookup.status, 404);
-    assert.equal(revoke.status, 404);
-  });
-
-  test('an admin can check in at any event', async () => {
-    const { pass } = await freshPass();
-    assert.equal((await checkIn(pass.token, { scanner: admin })).status, 201);
+    assert.equal(reissue.status, 404);
   });
 
   test('check-in opens 3 hours before the slot starts', async () => {
@@ -230,6 +235,39 @@ describe('who may check people in', () => {
 
     assert.equal(res.status, 409);
     assert.equal(res.body.error.code, 'check_in_not_open');
+  });
+});
+
+describe("the gate's day", () => {
+  test('counts check-ins today and lists the slots open now, with their passes checked in', async () => {
+    // Narrowed to this event: earlier test runs leave many slots open.
+    const open = async () => {
+      const res = await api(`/check-ins/today?eventId=${event.id}`, { token: admin.token });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      return { ...res.body, slot: res.body.openSlots.find((s) => s.id === slotId) };
+    };
+    const { pass } = await freshPass();
+    const before = await open();
+
+    assert.ok(before.slot, 'a slot starting within the hour is open');
+    assert.equal(before.slot.event.title, event.title);
+    assert.ok(before.slot.registered >= before.slot.withPass && before.slot.withPass >= before.slot.checkedIn);
+
+    assert.equal((await checkIn(pass.token)).status, 201);
+    const after = await open();
+    assert.equal(after.slot.checkedIn, before.slot.checkedIn + 1);
+    assert.ok(after.checkedInToday >= before.checkedInToday + 1);
+
+    assert.ok(after.openSlotCount >= after.openSlots.length);
+    // Still to come counts every open slot, so at least this event's pass holders not yet in.
+    const waiting = after.openSlots.reduce((sum, s) => sum + Math.max(s.withPass - s.checkedIn, 0), 0);
+    assert.ok(Number.isInteger(after.stillToCome) && after.stillToCome >= waiting);
+
+    // A slot whose check-in hasn't opened yet isn't listed.
+    const later = await eventWithSlot(api, { club, admin, startsIn: 5 });
+    const notYet = await api(`/check-ins/today?eventId=${later.event.id}`, { token: admin.token });
+    assert.deepEqual(notYet.body.openSlots, []);
+    assert.equal((await api('/check-ins/today?eventId=nope', { token: admin.token })).status, 400);
   });
 });
 

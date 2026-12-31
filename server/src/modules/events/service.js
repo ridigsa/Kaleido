@@ -446,22 +446,6 @@ export async function lookupPass({ user, code }) {
   return { pass, checkIn };
 }
 
-export async function revokePass({ user, passId, reason, req }) {
-  return withTransaction(async (client) => {
-    const pass = await managedPass(client, user, passId);
-    await repo.revokePass(client, passId, { revokedBy: user.id, reason });
-    await audit(client, {
-      actor: user,
-      action: 'pass.revoke',
-      entityType: 'pass',
-      entityId: passId,
-      details: { reason, eventId: pass.event_id, holderId: pass.holder_id },
-      req,
-    });
-    return repo.findPassForGate(client, { passId });
-  });
-}
-
 /** A new QR and code for the same registration; the old ones stop working. */
 export async function reissuePass({ user, passId, req }) {
   return withTransaction(async (client) => {
@@ -487,15 +471,26 @@ async function managedPass(client, user, passId) {
   return pass;
 }
 
-const passRevoked = () => new ConflictError('This pass has been revoked', { code: 'pass_revoked' });
+// Passes can no longer be cancelled, but one cancelled before that change is still refused.
+const passRevoked = () => new ConflictError('This pass was withdrawn', { code: 'pass_revoked' });
+
+/** What the gate needs at a glance: today's check-ins and the slots open now (the first 50). */
+export async function gateToday({ eventId }) {
+  const [checkedInToday, totals, openSlots] = await Promise.all([
+    repo.countCheckInsToday(pool),
+    repo.openSlotTotals(pool),
+    repo.listOpenSlots(pool, { eventId, limit: 50 }),
+  ]);
+  return { checkedInToday, openSlotCount: totals.slots, stillToCome: totals.still_to_come, openSlots };
+}
 const invalidPass = () => new ValidationError('This is not a valid Kaleido pass', { code: 'pass_invalid' });
 
 /**
  * Checks in the pass in a scanned QR. The signature is checked before the
- * database is asked anything. Then, holding the pass FOR SHARE (a revoke or
- * reissue waits until this check-in is done): it must belong to one of the
- * scanner's events, be active, and carry the current version and nonce.
- * Every refusal is audited.
+ * database is asked anything. Then, holding the pass FOR SHARE (a reissue
+ * waits until this check-in is done): it must belong to one of the
+ * scanner's events (any, for an admin), be active, and carry the current
+ * version and nonce. Every refusal is audited.
  */
 export async function checkInWithToken({ user, token, gate, req }) {
   const claims = readPassToken(token);
@@ -551,7 +546,7 @@ export async function checkInWithCode({ user, code, gate, req }) {
           scan,
           null,
           'unknown_code',
-          new NotFoundError('No pass with that code for your events', {
+          new NotFoundError('No pass with that code', {
             code: 'pass_not_found',
           }),
         );
@@ -589,7 +584,7 @@ async function admit(scan, pass) {
       scan,
       pass,
       'already_checked_in',
-      new ConflictError(`Already checked in at ${festTime(earlier.checked_in_at)} by ${earlier.gate}`, {
+      new ConflictError(`Already checked in at ${festTime(earlier.checked_in_at)}`, {
         code: 'already_checked_in',
         details: { checkedInAt: earlier.checked_in_at, gate: earlier.gate, checkedInBy: earlier.checked_in_by_name },
       }),

@@ -52,7 +52,8 @@ export default function Profile() {
         <Card title="Who sees what">
           <ul className="privacy-list">
             <li>The DoSM desk sees your first name and the coupon you collect.</li>
-            <li>At an event&apos;s gate, its organisers see your full name, to check the pass is yours.</li>
+            <li>At the gate, the fest admins see your full name, to check the pass is yours.</li>
+            <li>An event&apos;s organisers see only your first name and student ID.</li>
             <li>Your email and balance are shown only to you and the fest admins.</li>
           </ul>
         </Card>
