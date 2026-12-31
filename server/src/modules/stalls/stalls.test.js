@@ -285,3 +285,67 @@ describe('picture and access', () => {
     });
   });
 });
+
+describe('the list of stalls', () => {
+  test('attendees see each stall’s place, hours and available items, and nothing about its owner', async () => {
+    const owner = await createUser('vendor', 'Stall Listed Owner', 'Stall Listed Corner');
+    const put = (path, body) => api(path, { method: 'PUT', token: owner.token, body });
+    assert.equal(
+      (
+        await put('/stall', {
+          name: 'Stall Listed Corner',
+          kind: 'food',
+          area: 'Food court',
+          stallNumber: '9',
+          description: 'Momos',
+        })
+      ).status,
+      200,
+    );
+    await put('/stall/hours', { hours: [{ day: feastDay, closed: false, opensAt: '12:00', closesAt: '01:00' }] });
+    const momos = await addItem({ name: 'Veg momos', pricePaise: 6_000 }, owner);
+    await addItem({ name: 'Sold out soup', pricePaise: 9_000, available: false }, owner);
+
+    const res = await api('/stalls', { token: student.token });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.today, festDay(new Date()));
+    const listed = res.body.stalls.find((stall) => stall.id === owner.id);
+    assert.deepEqual(listed, {
+      id: owner.id,
+      name: 'Stall Listed Corner',
+      kind: 'food',
+      area: 'Food court',
+      stallNumber: '9',
+      description: 'Momos',
+      logoUrl: null,
+      todayHours: feastDay === res.body.today ? { closed: false, opensAt: '12:00', closesAt: '01:00' } : null,
+      hours: [{ day: feastDay, closed: false, opensAt: '12:00', closesAt: '01:00' }],
+      items: [{ id: momos.body.id, name: 'Veg momos', pricePaise: 6_000 }],
+    });
+    const text = JSON.stringify(res.body);
+    assert.ok(!text.includes('Stall Listed Owner') && !text.includes(owner.email), 'no owner name or email');
+
+    const names = res.body.stalls.map((stall) => stall.name.toLowerCase());
+    assert.deepEqual(
+      names,
+      [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+      'by name',
+    );
+  });
+
+  test('a switched-off vendor account’s stall is left out, and everyone signed in may look', async () => {
+    const gone = await createUser('vendor', 'Stall Gone Owner', 'Stall Gone Corner');
+    await myStall(gone);
+    await pool.query('UPDATE users SET is_active = false WHERE id = $1', [gone.id]);
+
+    const visitor = await createUser('visitor', 'Stall Test Visitor');
+    const res = await api('/stalls', { token: visitor.token });
+    assert.equal(res.status, 200);
+    assert.ok(!res.body.stalls.some((stall) => stall.id === gone.id));
+    assert.ok(res.body.stalls.some((stall) => stall.id === vendor.id));
+
+    const club = await createOrganiser('Stall Looking Club');
+    assert.equal((await api('/stalls', { token: club.token })).status, 200);
+    assert.equal((await api('/stalls', { token: 'not-a-token' })).status, 401);
+  });
+});

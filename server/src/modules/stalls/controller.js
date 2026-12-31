@@ -46,6 +46,19 @@ export async function saveLogo(req, res) {
   res.json(toStallPage(page));
 }
 
+export async function listStalls(req, res) {
+  const { today, stalls } = await service.listStalls();
+  res.json({
+    today,
+    stalls: stalls.map(({ stall, items, hours }) => ({
+      ...toStall(stall),
+      todayHours: toHours(hours.find((row) => row.day === today)),
+      hours: hours.map((row) => ({ day: row.day, ...toHours(row) })),
+      items: items.map(({ id, name, price_paise: pricePaise }) => ({ id, name, pricePaise })),
+    })),
+  });
+}
+
 export async function getLogo(req, res) {
   const { id } = parseOr400(schemas.stallParams, req.params);
   const logo = await service.getLogo({ stallId: id });

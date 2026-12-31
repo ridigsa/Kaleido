@@ -288,6 +288,8 @@ th { color: var(--text-2); font-weight: 600; font-size: 0.78rem; text-transform:
   .nav-item.active .nav-icon { background: var(--strong); color: var(--on-strong); }
   /* Six or seven tabs leave 45 to 55px each on a 375px phone: slightly smaller words fit whole. */
   .nav ul:has(> li:nth-child(6)) .nav-item { padding-inline: 0; font-size: 0.62rem; letter-spacing: -0.01em; }
+  /* A student's eight tabs get about 41px each: smaller still, so "Schedule" fits. */
+  .nav ul:has(> li:nth-child(8)) .nav-item { font-size: 0.57rem; letter-spacing: -0.02em; }
   .who { padding-right: 4px; }
   /* Hidden from sight only: it is still the link's name for screen readers. */
   .who-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -725,3 +727,20 @@ th[scope='row'] { font-weight: 600; color: var(--text); text-transform: none; le
   .price-table .row-actions button { display: block; width: 100%; padding-inline: 0.7rem; }
   .price-table .row-actions button + button { margin: 0.35rem 0 0; }
 }
+
+/* Stalls, for students and guests */
+.stall-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; align-items: start; }
+.stall-card { display: grid; gap: 0.7rem; }
+.stall-card-head { display: flex; gap: 0.9rem; align-items: center; }
+.stall-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin: 0.3rem 0 0; font-size: 0.88rem; color: var(--text-2); }
+.stall-today { margin: 0; font-weight: 600; }
+.stall-card > p.small { margin: 0; }
+.menu-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+/* Name and price on one line, joined by a dotted leader as on a printed menu. */
+.menu-list li { display: flex; align-items: baseline; gap: 0.5rem; }
+.menu-list li::after { content: ''; order: 1; flex: 1; border-bottom: 1px dotted var(--field-border); }
+.menu-price { order: 2; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stall-days summary { cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--text-2); }
+.stall-days dl { display: grid; gap: 0.25rem; margin: 0.5rem 0 0; font-size: 0.88rem; }
+.stall-days dl div { display: flex; justify-content: space-between; gap: 1rem; }
+.stall-days dd { margin: 0; font-variant-numeric: tabular-nums; }

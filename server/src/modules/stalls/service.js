@@ -155,6 +155,32 @@ export async function saveLogo({ user, declaredType, bytes, req }) {
   });
 }
 
+/**
+ * The stalls for students and guests: each one's place, today's hours and
+ * the fest days' hours it has set, and only the items it marks available.
+ */
+export async function listStalls() {
+  const [stalls, festDays, today] = await Promise.all([
+    repo.listStalls(pool),
+    listEventDays(pool, { limit: FEST_DAYS_SHOWN }),
+    repo.festToday(pool),
+  ]);
+  const ids = stalls.map((stall) => stall.vendor_id);
+  const days = [...new Set([today, ...festDays.map(({ day }) => day)])].sort();
+  const [items, hours] = await Promise.all([repo.availableItemsOf(pool, ids), repo.hoursOf(pool, ids, days)]);
+  const group = (rows) => Map.groupBy(rows, (row) => row.vendor_id);
+  const itemsBy = group(items);
+  const hoursBy = group(hours);
+  return {
+    today,
+    stalls: stalls.map((stall) => ({
+      stall,
+      items: itemsBy.get(stall.vendor_id) ?? [],
+      hours: hoursBy.get(stall.vendor_id) ?? [],
+    })),
+  };
+}
+
 export async function getLogo({ stallId }) {
   const logo = await repo.findLogo(pool, stallId);
   if (!logo) throw new NotFoundError('This stall has no picture', { code: 'logo_not_found' });

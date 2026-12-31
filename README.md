@@ -168,17 +168,17 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Look up a pass and issue a new QR (clubs: their own events; admins: all) | | | ✓ | | ✓ | |
 | Check people in at the gate | | | | | ✓ | |
 | Edit their own stall: details, picture, opening hours, price list | | | | ✓ | | |
-| See stall pictures | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| See the stalls: place, hours, prices and pictures | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Dashboard, users, audit log | | | | | ✓ | |
 
 ## Web app
 
-A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Map, Desk, Requests, Passes, Stats, Stall), and Log out moves to the Profile page. Six or seven tabs (a club's, a student's) fit on a 375 px phone with slightly smaller words.
+A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Passes, Map, Desk, Requests, Stats, Stall), and Log out moves to the Profile page. Six or seven tabs (a club's, a visitor's) fit on a 375 px phone with slightly smaller words, and a student's eight with smaller ones still.
 
 | Account | Side panel |
 | --- | --- |
-| Student | Events, My schedule, My passes, Wallet, Coupons, Campus map, Profile |
-| Visitor | Events, My passes, Coupons, Transactions, Campus map, Profile |
+| Student | Events, My schedule, My passes, Wallet, Coupons, Stalls, Campus map, Profile |
+| Visitor | Events, My passes, Coupons, Transactions, Stalls, Campus map, Profile |
 | Club or department | My events, Event requests, Registrations and passes, Event statistics, Events, Profile |
 | Vendor | Stall profile, Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
@@ -204,6 +204,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Coupons | `/coupons` | Students, visitors | Orders waiting at the DoSM desk, coupons collected and what they are worth. Waiting orders come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. If the camera won't work, the six-character code under the desk QR can be typed instead. DoSM then hands over a paper coupon, which is what a stall takes; each collected coupon shows its value, when it was collected, its last day and its code. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Expired coupons are listed last. No refunds |
 | Coupon desk | `/desk` | DoSM | The desk QR, large, renewed every 20 seconds (each lasts 30) with a countdown, and under it a six-character code to type for a phone whose camera won't work; what was handed over in the last 12 hours with the buyer's first name, refreshed every 5 seconds; each offer with its waiting and collected counts, a button to close or reopen it, and a form for a new one (name, ₹10 to ₹2,000, order-by date and time on the campus clock). Closed and ended offers fold away under their own heading |
 | Stall profile | `/stall` | Vendors | Items listed (and how many are available), today's hours and where the stall is at the top. Stall details: name, kind (Food, Drinks, Merch, Games, Other), area, stall number and a short description, and an optional photo or logo. Opening hours for today and each fest day still to come: open and close times on the campus clock (a close before the open runs past midnight) or Closed; a day left blank stays unset. The price list: each item's name and price with an Available switch, Edit in place, Remove after asking, and a form to add one (₹1 to ₹5,000, whole rupees). An Account card with the owner, email, Change password and Log out. Nothing about payments: stalls are paid outside the app |
+| Stalls | `/stalls` | Students, visitors | How many stalls there are and how many are open today. Chips for each kind of stall present (Food, Drinks, Merch, Games, Other). Each stall as a card: its picture, name, kind and place; today's hours (or Closed today, or no hours yet); its description; the items it marks available with their prices; and its hours on the other fest days, folded away. Paying happens at the stall, with a paper coupon or UPI |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
 | Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (the DoSM desk: first name; the admins at the gate: full name; an event's organisers: first name and student ID); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
@@ -246,6 +247,7 @@ The camera needs a secure page, as above. If it is refused or broken, the dialog
 1. Sign in as the vendor. **Stall profile** shows Chai Corner Stall in the food court with five items and its hours for each fest day.
 2. Switch Bun maska off, change a price with **Edit**, or add an item at the bottom. Items listed updates at the top.
 3. Mark one fest day Closed and **Save hours**; set a closing time before the opening time to stay open past midnight.
+4. Sign in as the student and open **Stalls**: the four demo stalls with today's hours and prices. An item switched off on the vendor's page is not listed.
 
 ## API (so far)
 
@@ -310,6 +312,7 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `PUT` | `/api/stall/logo` | vendor | The raw JPEG, PNG or WebP (up to 1 MB) with its `Content-Type`, checked like a poster |
 | `POST` | `/api/stall/items` | vendor | `{ name, pricePaise, available }`: ₹1 to ₹5,000, 60 items at most (`409 price_list_full`), names unique whatever their case or spaces (`409 item_exists`) |
 | `PATCH` / `DELETE` | `/api/stall/items/:id` | vendor | Change any of `name`, `pricePaise`, `available`, or remove the item; another stall's item is `404` |
+| `GET` | `/api/stalls` | signed in | Every stall of an active vendor account, by name: details, `logoUrl`, `todayHours`, the `hours` it has set for today and the fest days to come, and only its available `items` (name and price). Nothing about the owner |
 | `GET` | `/api/stalls/:id/logo` | signed in | A stall's photo or logo |
 | `GET` | `/api/check-ins/today` | admin | Check-ins today, slots open now and pass holders still to come; the first 50 open slots with their passes and check-ins (`?eventId=` narrows them) |
 

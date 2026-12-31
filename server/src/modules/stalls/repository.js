@@ -42,6 +42,42 @@ export async function festToday(db) {
   return rows[0].day;
 }
 
+/** Every stall of an active vendor account, by name, for the list attendees see. */
+export async function listStalls(db) {
+  const { rows } = await db.query(
+    `SELECT s.vendor_id, u.org_name AS name, s.kind, s.area, s.stall_number, s.description,
+            l.etag AS logo_etag
+       FROM stalls s
+       JOIN users u ON u.id = s.vendor_id AND u.is_active
+       LEFT JOIN stall_logos l ON l.vendor_id = s.vendor_id
+      ORDER BY lower(u.org_name) COLLATE "C", s.vendor_id`,
+  );
+  return rows;
+}
+
+/** The available items of the given stalls, each stall's in the order added. */
+export async function availableItemsOf(db, vendorIds) {
+  const { rows } = await db.query(
+    `SELECT vendor_id, ${ITEM_COLUMNS} FROM stall_items
+      WHERE vendor_id = ANY ($1::uuid[]) AND available
+      ORDER BY created_at, id`,
+    [vendorIds],
+  );
+  return rows;
+}
+
+/** The hours the given stalls have set for the given days. */
+export async function hoursOf(db, vendorIds, days) {
+  const { rows } = await db.query(
+    `SELECT h.vendor_id, ${HOURS_COLUMNS}
+       FROM stall_hours h
+      WHERE h.vendor_id = ANY ($1::uuid[]) AND h.day = ANY ($2::date[])
+      ORDER BY h.day`,
+    [vendorIds, days],
+  );
+  return rows;
+}
+
 /** The hours the stall has set for the given days (YYYY-MM-DD). Days not set are left out. */
 export async function hoursFor(db, vendorId, days) {
   const { rows } = await db.query(

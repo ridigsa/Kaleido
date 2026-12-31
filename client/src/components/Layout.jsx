@@ -14,7 +14,7 @@ import { Loading } from './States.jsx';
 const PAGES = {
   events: { to: '/events', label: 'Events', icon: 'calendar', permission: 'event:read' },
   schedule: { to: '/schedule', label: 'My schedule', short: 'Schedule', icon: 'clock', permission: 'event:register' },
-  passes: { to: '/passes', label: 'My passes', icon: 'ticket', permission: 'event:register' },
+  passes: { to: '/passes', label: 'My passes', short: 'Passes', icon: 'ticket', permission: 'event:register' },
   coupons: { to: '/coupons', label: 'Coupons', icon: 'tag', permission: 'coupon:buy' },
   desk: { to: '/desk', label: 'Coupon desk', short: 'Desk', icon: 'qr', permission: 'coupon:issue' },
   map: { to: '/map', label: 'Campus map', short: 'Map', icon: 'map' },
@@ -32,14 +32,15 @@ const PAGES = {
   bookings: { to: '/bookings', label: 'Bookings', icon: 'clipboard', permission: 'booking:read' },
   gate: { to: '/gate', label: 'Gate check-in', short: 'Gate', icon: 'scan', permission: 'checkin:scan' },
   users: { to: '/users', label: 'Users', icon: 'users', permission: 'user:manage' },
+  stalls: { to: '/stalls', label: 'Stalls', icon: 'store', permission: 'stall:read' },
   stall: { to: '/stall', label: 'Stall profile', short: 'Stall', icon: 'store', permission: 'stall:manage' },
   profile: { to: '/profile', label: 'Profile', icon: 'user' },
 };
 
 // The side panel for each kind of account, in the order it is shown.
 const PANELS = {
-  student: ['events', 'schedule', 'passes', 'wallet', 'coupons', 'map', 'profile'],
-  visitor: ['events', 'passes', 'coupons', 'transactions', 'map', 'profile'],
+  student: ['events', 'schedule', 'passes', 'wallet', 'coupons', 'stalls', 'map', 'profile'],
+  visitor: ['events', 'passes', 'coupons', 'transactions', 'stalls', 'map', 'profile'],
   club: ['myEvents', 'eventRequests', 'registrations', 'statistics', 'events', 'profile'], // the gate is run by the fest admins
   // Stalls are paid outside the app, with paper coupons or by UPI.
   vendor: ['stall', 'events', 'profile'],

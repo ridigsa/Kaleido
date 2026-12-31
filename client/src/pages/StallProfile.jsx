@@ -12,29 +12,9 @@ import { Card, PageHeader, StatCard } from '../components/Page.jsx';
 import Poster, { POSTER_TYPES, posterProblem } from '../components/Poster.jsx';
 import { Empty, ErrorState, QueryView } from '../components/States.jsx';
 import { festDayStart, formatDay, formatRupees } from '../format.js';
+import { STALL_KINDS, hoursText, stallPlace } from '../stalls.js';
 
-export const STALL_KINDS = [
-  ['food', 'Food'],
-  ['drinks', 'Drinks'],
-  ['merch', 'Merch'],
-  ['games', 'Games'],
-  ['other', 'Other'],
-];
 const MAX_RUPEES = 5000;
-
-/** "Food court, stall 14", or null when neither is set. */
-export function stallPlace({ area, stallNumber }) {
-  if (area && stallNumber) return `${area}, stall ${stallNumber}`;
-  if (stallNumber) return `Stall ${stallNumber}`;
-  return area ?? null;
-}
-
-/** "10:00–22:00", "Closed" or "Not set". */
-export function hoursText(hours) {
-  if (!hours) return 'Not set';
-  if (hours.closed) return 'Closed';
-  return `${hours.opensAt}–${hours.closesAt}`;
-}
 
 export default function StallProfile() {
   useDocumentTitle('Stall profile');

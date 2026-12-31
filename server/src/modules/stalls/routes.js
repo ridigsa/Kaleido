@@ -7,6 +7,7 @@
 // POST   /api/stall/items        { name, pricePaise, available }
 // PATCH  /api/stall/items/:id    any of name, pricePaise, available
 // DELETE /api/stall/items/:id
+// GET    /api/stalls             every stall for attendees: place, hours, available items and prices
 // GET    /api/stalls/:id/logo    a stall's photo or logo
 
 import express, { Router } from 'express';
@@ -31,4 +32,5 @@ stallRouter.delete('/items/:id', controller.removeItem);
 export const stallsRouter = Router();
 stallsRouter.use(authenticate);
 
+stallsRouter.get('/', requirePermission('stall:read'), controller.listStalls);
 stallsRouter.get('/:id/logo', requirePermission('stall:read'), controller.getLogo);

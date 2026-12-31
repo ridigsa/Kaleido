@@ -336,6 +336,8 @@ Stalls are paid outside the app, with DoSM's paper coupons or by UPI, so a stall
 
 A stall row is made the first time its vendor opens the page, and a trigger lets only a vendor account own one. Opening hours are kept per fest day, where a fest day is any day with an event slot still to come, the same days the Events page offers; a day outside them is refused, so a typo can't fill some other date. A day is either closed or open from one time to another, and a closing time before the opening time runs past midnight, as late food stalls do; the database holds the same rule. The price list caps at 60 items: adding one locks the stall row first, so items added at once can't all slip under the cap. Item names are unique per stall ignoring case and outer spaces, through a unique index. An item is changed or removed only where both its id and the caller's stall match, so another stall's item answers 404, never 403. The picture is stored and checked as a poster is.
 
+Students and guests see every stall of an active vendor account at `GET /api/stalls`: the stall's details, its hours for today and the fest days it has set, and only the items it marks available. The owner's name and email are not in it. The list comes in four queries whatever the number of stalls (stalls, items, hours, fest days), grouped in the service, and is sorted by name with the plain `C` collation so its order is the same on every database.
+
 ## Running it: ids, logs, retries, probes and shutdown
 
 ```mermaid
@@ -536,6 +538,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Registrations page by event, with the list paged and the CSV unpaged | An organiser works one event at a time. Paging keeps a 1,000-seat event quick on a phone; the download is for a spreadsheet, so it takes every matching row at once. |
 | Show-up counts only passes in slots that have started | A registration without a pass has nothing to scan, so it can't be counted as missing; a slot still to come would read as everyone missing. |
 | A stall's hours are set per fest day, not as one daily time | Stalls keep different hours on the opening day, a headliner night or the last day. Fest days come from the event schedule, so there is no separate fest calendar to keep in step. |
+| A student's eight phone tabs keep their words, smaller still | Stalls made eight tabs, about 41 px each on a 375 px phone. "My passes" says Passes there, and from eight tabs the words drop to 0.57 rem, so Schedule and Coupons fit whole instead of trailing off. |
 | A stall marks an item unavailable rather than removing it | A dish that runs out comes back the next day; the switch keeps its price and place in the list. |
 | Statistics highlight one event at a time instead of a colour per event | The brand greens don't make a set of distinct series colours, and adding non-brand colours would clash with the rest of the app. One dark line on grey context reads at once, and the table and keyboard readout carry every number. |
 | Campus maps as JPEGs in `public/`, not PDFs | Phones show an image inline and can zoom it; a PDF opens a separate viewer. Both maps come to about 1.5 MB, and the second loads only when scrolled to. |
