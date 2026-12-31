@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { createUser, pool, refuseProduction, startApi } from '../../../test/support.js';
+import { signPassToken } from '../events/pass-token.js';
 import { DESK_CODE_WINDOW_SECONDS, deskForCode, makeDeskCode, makeDeskQr, normaliseDeskCode } from './desk-qr.js';
 
 refuseProduction('the coupon tests');
@@ -195,10 +196,6 @@ describe('collecting at the desk', () => {
     const seen = await api('/coupons/desk/collections', { token: desk.token });
     const line = seen.body.collections.find((c) => c.orderId === ordered.id);
     assert.deepEqual(line.holder, { firstName: 'Meera' });
-
-    // The coupon is spendable like any other.
-    const qr = await api('/qr', { token: student.token, body: { kind: 'coupon', couponId: mine.body.coupons[0].id } });
-    assert.equal(qr.status, 201, JSON.stringify(qr.body));
   });
 
   test('a forged, edited, stale or borrowed QR hands nothing over', async () => {
@@ -212,9 +209,14 @@ describe('collecting at the desk', () => {
     assert.equal(forged.status, 400);
     assert.equal(forged.body.error.code, 'desk_qr_invalid');
 
-    // A payment QR is not a desk QR.
-    const paymentQr = await api('/qr', { token: student.token, body: { kind: 'wallet_payment', amountPaise: 100 } });
-    assert.equal((await collect(student, ordered.id, paymentQr.body.payload)).body.error.code, 'desk_qr_invalid');
+    // An event pass is not a desk QR, though this server signed it too.
+    const pass = signPassToken({
+      passId: randomUUID(),
+      version: 1,
+      nonce: '0'.repeat(32),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    assert.equal((await collect(student, ordered.id, pass)).body.error.code, 'desk_qr_invalid');
 
     const stale = await collect(student, ordered.id, makeDeskQr(desk.id, Date.now() - 60_000).payload);
     assert.equal(stale.status, 409);

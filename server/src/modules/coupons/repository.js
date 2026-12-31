@@ -158,14 +158,12 @@ export async function listWaitingOrders(db, holderId) {
   return rows;
 }
 
-/** The holder's coupons, newest first, with the stall that took each used one. */
+/** The holder's coupons, newest first. */
 export async function listCoupons(db, holderId) {
   const { rows } = await db.query(
-    `SELECT k.id, k.code, k.label, k.value_paise, k.status, k.expires_at, k.redeemed_at, k.created_at,
-            (k.expires_at IS NULL OR k.expires_at > now()) AS live,
-            coalesce(v.org_name, v.full_name) AS redeemed_by_name
+    `SELECT k.id, k.code, k.label, k.value_paise, k.status, k.expires_at, k.created_at,
+            (k.expires_at IS NULL OR k.expires_at > now()) AS live
        FROM coupons k
-       LEFT JOIN users v ON v.id = k.redeemed_by
       WHERE k.holder_id = $1
       ORDER BY k.created_at DESC
       LIMIT 200`,

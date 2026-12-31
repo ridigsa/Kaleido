@@ -48,10 +48,9 @@ export default function Profile() {
         </dl>
       </Card>
 
-      {permissions.includes('qr:create') && (
+      {permissions.includes('coupon:buy') && (
         <Card title="Who sees what">
           <ul className="privacy-list">
-            <li>A stall you pay sees only your first name, the amount and the time.</li>
             <li>The DoSM desk sees your first name and the coupon you collect.</li>
             <li>At an event&apos;s gate, its organisers see your full name, to check the pass is yours.</li>
             <li>Your email and balance are shown only to you and the fest admins.</li>

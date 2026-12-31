@@ -108,7 +108,5 @@ function toCoupon(row) {
     status: row.status === 'active' && !row.live ? 'expired' : row.status,
     expiresAt: row.expires_at,
     receivedAt: row.created_at,
-    redeemedAt: row.redeemed_at,
-    redeemedBy: row.redeemed_by_name ? { name: row.redeemed_by_name } : null,
   };
 }

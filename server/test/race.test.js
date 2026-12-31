@@ -1,6 +1,6 @@
-// Race test: many requests at the same instant against one QR, one small
-// balance and one room, checked against the HTTP responses and against the
-// database.
+// Race test: many requests at the same instant against one coupon order, one
+// small balance and one room, checked against the HTTP responses and against
+// the database.
 //
 //   npm run test:race                  Postgres must be up (npm run db:up)
 //   RACE_ROUNDS=50 npm run test:race   more rounds, for more confidence
@@ -26,20 +26,22 @@ const ROUNDS = Number(process.env.RACE_ROUNDS ?? 5);
 
 let api; // real HTTP calls to the in-process API
 let closeApi;
-let payer; // pays the single QR that everyone races for
-let lowPayer; // holds a small balance that 20 payments race for
-const stalls = []; // PARALLEL vendor accounts, one per concurrent request
+let buyer; // sends one order many times at once
+let lowBuyer; // holds a small balance that 20 orders race for
+let desk; // the DoSM desk: sets out the offers and shows the desk QR
+let offer; // a Rs 25 coupon
+let smallOffer; // a Rs 10 coupon
 const clubs = []; // request the rooms
 let admin; // approves bookings
 let room; // the room every booking request competes for
 
 before(async () => {
   ({ api, close: closeApi } = await startApi());
-  payer = await createUser('student', 'Race Test Payer');
-  lowPayer = await createUser('student', 'Race Test Low Balance');
-  for (let i = 1; i <= PARALLEL; i++) {
-    stalls.push(await createUser('vendor', `Race Test Stall ${i} Owner`, `Race Stall ${i}`));
-  }
+  buyer = await createUser('student', 'Race Test Buyer');
+  lowBuyer = await createUser('student', 'Race Test Low Balance');
+  desk = await createUser('coupon_desk', 'Race Test Desk', 'Race DoSM');
+  offer = await newOffer('Race coupon', 2_500);
+  smallOffer = await newOffer('Race small coupon', 1_000);
   for (let i = 1; i <= 2; i++) {
     clubs.push(await createUser('club', `Race Test Club ${i} Lead`, `Race Club ${i}`));
   }
@@ -49,78 +51,78 @@ before(async () => {
   for (const club of clubs) club.eventId = await approvedEvent(api, { club, admin });
 });
 
-after(() => closeApi());
+// The offers are shared by everyone, so they are closed rather than left in the demo's list.
+after(async () => {
+  await pool.query('UPDATE coupon_offers SET is_open = false WHERE id = ANY($1::uuid[])', [[offer.id, smallOffer.id]]);
+  await closeApi();
+});
 
-describe(`${PARALLEL} parallel redeems of the same QR`, () => {
+describe(`${PARALLEL} parallel tries at one coupon`, () => {
   for (let round = 1; round <= ROUNDS; round++) {
-    test(`round ${round}: ${PARALLEL} different stalls scan it at once, exactly one redeems it`, async (t) => {
-      await topUp(payer, 10_000);
-      const payerBefore = await balanceOf(payer.id);
-      const stallsBefore = await Promise.all(stalls.map((s) => balanceOf(s.id)));
-      const qr = await createQr(payer, 2_500);
+    test(`round ${round}: the buyer's phone scans the desk QR ${PARALLEL} times at once, one coupon is made`, async (t) => {
+      // A new buyer each round: collecting is rate limited per account.
+      const collector = await createUser('student', `Race Test Collector ${round}`);
+      await topUp(collector, 2_500);
+      const ordered = await order(collector, offer.id);
+      assert.equal(ordered.status, 201, JSON.stringify(ordered.body));
+      const payload = (await api('/coupons/desk/qr', { token: desk.token })).body.payload;
 
-      const results = await Promise.all(stalls.map((stall) => redeem(stall, qr.payload)));
-
-      assert.deepEqual(tally(results), { '201': 1, '409 qr_already_used': PARALLEL - 1 });
-      const winner = results.findIndex((r) => r.status === 201);
-
-      const token = await tokenRow(qr.id);
-      assert.equal(token.used_by, stalls[winner].id, 'the QR records the stall that won');
-      assert.equal(await ledgerTxnCount(qr.id), 1, 'one ledger transaction for the QR');
-      assert.equal(await balanceOf(payer.id), payerBefore - 2_500, 'payer debited exactly once');
-      const stallsAfter = await Promise.all(stalls.map((s) => balanceOf(s.id)));
-      stallsAfter.forEach((balance, i) => {
-        assert.equal(balance - stallsBefore[i], i === winner ? 2_500 : 0, `credit to stall ${i + 1}`);
-      });
-      t.diagnostic(`Race Stall ${winner + 1} won; ${PARALLEL - 1} others got qr_already_used`);
-    });
-
-    test(`round ${round}: one stall sends it ${PARALLEL} times at once, it is redeemed once and the rest are replays`, async (t) => {
-      await topUp(payer, 10_000);
-      const stall = stalls[round % PARALLEL];
-      const payerBefore = await balanceOf(payer.id);
-      const stallBefore = await balanceOf(stall.id);
-      const qr = await createQr(payer, 2_500);
-
-      const results = await Promise.all(Array.from({ length: PARALLEL }, () => redeem(stall, qr.payload)));
+      const results = await Promise.all(
+        Array.from({ length: PARALLEL }, () =>
+          api(`/coupons/orders/${ordered.body.order.id}/collect`, { token: collector.token, body: { payload } }),
+        ),
+      );
 
       assert.deepEqual(tally(results), { '201': 1, '200 replayed': PARALLEL - 1 });
-      const txnIds = new Set(results.map((r) => r.body.redemption?.transactionId));
-      assert.equal(txnIds.size, 1, 'every response names the same ledger transaction');
-      assert.equal(await ledgerTxnCount(qr.id), 1, 'one ledger transaction for the QR');
-      assert.equal(await balanceOf(payer.id), payerBefore - 2_500, 'payer debited exactly once');
-      assert.equal(await balanceOf(stall.id), stallBefore + 2_500, 'stall credited exactly once');
-      t.diagnostic(`1 redemption, ${PARALLEL - 1} replays of transaction ${[...txnIds][0]}`);
+      const couponIds = new Set(results.map((r) => r.body.order.couponId));
+      assert.equal(couponIds.size, 1, 'every response names the same coupon');
+      const { rows } = await pool.query(
+        'SELECT count(*)::int AS n FROM coupons WHERE purchase_txn_id = (SELECT purchase_txn_id FROM coupon_orders WHERE id = $1)',
+        [ordered.body.order.id],
+      );
+      assert.equal(rows[0].n, 1, 'one coupon for the order');
+      t.diagnostic(`1 collection, ${PARALLEL - 1} replays of coupon ${[...couponIds][0]}`);
+    });
+
+    test(`round ${round}: one order sent ${PARALLEL} times at once with one key, it is paid once and the rest are replays`, async (t) => {
+      await topUp(buyer, 2_500);
+      const before = await balanceOf(buyer.id);
+      const key = randomUUID();
+
+      const results = await Promise.all(Array.from({ length: PARALLEL }, () => order(buyer, offer.id, key)));
+
+      assert.deepEqual(tally(results), { '201': 1, '200 replayed': PARALLEL - 1 });
+      const orderIds = new Set(results.map((r) => r.body.order.id));
+      assert.equal(orderIds.size, 1, 'every response names the same order');
+      assert.equal(await balanceOf(buyer.id), before - 2_500, 'buyer debited exactly once');
+      t.diagnostic(`1 order, ${PARALLEL - 1} replays of order ${[...orderIds][0]}`);
     });
   }
 });
 
 describe(`${PARALLEL} parallel debits on a low balance`, () => {
-  const AMOUNT = 1_000; // Rs 10 per payment
+  const AMOUNT = 1_000; // Rs 10 per coupon
 
   for (let round = 1; round <= ROUNDS; round++) {
-    test(`round ${round}: ${PARALLEL} payments of Rs 10 race for about Rs 50, balance never goes negative`, async (t) => {
-      await topUp(lowPayer, 5_000);
-      const start = await balanceOf(lowPayer.id);
+    test(`round ${round}: ${PARALLEL} orders of Rs 10 race for about Rs 50, balance never goes negative`, async (t) => {
+      await topUp(lowBuyer, 5_000);
+      const start = await balanceOf(lowBuyer.id);
       const canPay = Math.min(PARALLEL, Math.floor(start / AMOUNT));
-      const walletId = await walletIdOf(lowPayer.id);
+      const walletId = await walletIdOf(lowBuyer.id);
       const fromEntry = await lastEntryId(walletId);
 
-      // Each QR on its own is affordable, so all 20 are issued. Only the
-      // ledger, at redemption, can stop the ones the balance cannot cover.
-      const qrs = [];
-      for (let i = 0; i < PARALLEL; i++) qrs.push(await createQr(lowPayer, AMOUNT));
-
-      const results = await Promise.all(qrs.map((qr, i) => redeem(stalls[i], qr.payload)));
+      // Every order has its own key, so each is a separate purchase. Only the
+      // ledger, under a row lock, can stop the ones the balance cannot cover.
+      const results = await Promise.all(Array.from({ length: PARALLEL }, () => order(lowBuyer, smallOffer.id)));
 
       assert.deepEqual(tally(results), {
         ...(canPay > 0 && { 201: canPay }),
         ...(canPay < PARALLEL && { '409 insufficient_funds': PARALLEL - canPay }),
       });
 
-      const end = await balanceOf(lowPayer.id);
+      const end = await balanceOf(lowBuyer.id);
       assert.ok(end >= 0, `final balance ${end} is not negative`);
-      assert.equal(end, start - canPay * AMOUNT, 'balance fell by exactly the payments that succeeded');
+      assert.equal(end, start - canPay * AMOUNT, 'balance fell by exactly the orders that succeeded');
 
       // balance_after is the balance right after each ledger entry was applied,
       // so these rows are every value this wallet held during the burst.
@@ -129,15 +131,9 @@ describe(`${PARALLEL} parallel debits on a low balance`, () => {
            FROM ledger_entries WHERE wallet_id = $1 AND id > $2`,
         [walletId, fromEntry],
       );
-      assert.equal(rows[0].entries, canPay, 'one debit entry per successful payment');
+      assert.equal(rows[0].entries, canPay, 'one debit entry per successful order');
       assert.ok((rows[0].lowest ?? start) >= 0, `lowest balance during the burst was ${rows[0].lowest}`);
       assert.equal(end, await ledgerSum(walletId), 'wallet balance equals the sum of its ledger entries');
-
-      const unused = await pool.query(
-        'SELECT count(*)::int AS n FROM qr_tokens WHERE id = ANY($1::uuid[]) AND used_at IS NULL',
-        [qrs.map((qr) => qr.id)],
-      );
-      assert.equal(unused.rows[0].n, PARALLEL - canPay, 'refused payments left their QRs unused');
       t.diagnostic(
         `start Rs ${start / 100}: ${canPay} paid, ${PARALLEL - canPay} refused, lowest Rs ${(rows[0].lowest ?? start) / 100}, end Rs ${end / 100}`,
       );
@@ -232,10 +228,17 @@ async function topUp(user, amountPaise) {
   assert.equal(res.status, 201, `top-up failed: ${JSON.stringify(res.body)}`);
 }
 
-async function createQr(user, amountPaise) {
-  const res = await api('/qr', { token: user.token, body: { kind: 'wallet_payment', amountPaise } });
-  assert.equal(res.status, 201, `QR creation failed: ${JSON.stringify(res.body)}`);
+async function newOffer(label, valuePaise) {
+  const res = await api('/coupons/desk/offers', {
+    token: desk.token,
+    body: { label, valuePaise, validUntil: new Date(Date.now() + 86_400_000).toISOString() },
+  });
+  assert.equal(res.status, 201, `offer failed: ${JSON.stringify(res.body)}`);
   return res.body;
+}
+
+function order(user, offerId, key = randomUUID()) {
+  return api('/coupons/orders', { token: user.token, body: { offerId }, headers: { 'Idempotency-Key': key } });
 }
 
 async function requestRoom(club, startsAt, endsAt) {
@@ -257,11 +260,7 @@ async function overlappingApprovedPairs() {
   return rows[0].n;
 }
 
-function redeem(stall, payload) {
-  return api('/qr/redeem', { token: stall.token, body: { payload } });
-}
-
-// Counts responses by outcome: { 201: 1, '409 qr_already_used': 19 }.
+// Counts responses by outcome: { 201: 1, '200 replayed': 19 }.
 // Any unexpected status (a 500, a different error) shows up as its own key.
 function tally(results) {
   const counts = {};
@@ -300,16 +299,4 @@ async function ledgerSum(walletId) {
     [walletId],
   );
   return rows[0].s;
-}
-
-async function ledgerTxnCount(qrId) {
-  const { rows } = await pool.query('SELECT count(*)::int AS n FROM ledger_transactions WHERE idempotency_key = $1', [
-    `qr:${qrId}`,
-  ]);
-  return rows[0].n;
-}
-
-async function tokenRow(qrId) {
-  const { rows } = await pool.query('SELECT * FROM qr_tokens WHERE id = $1', [qrId]);
-  return rows[0];
 }

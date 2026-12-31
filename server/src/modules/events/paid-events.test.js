@@ -76,8 +76,8 @@ describe('paying the entry fee', () => {
     assert.equal(await balanceOf(student), 50_000 - FEE);
     assert.equal(await feesFor(slotId), FEE);
 
-    // The wallet history names the event, under workshops.
-    const history = await api('/wallet/transactions?filter=payments', { token: student.token });
+    // The wallet history names the event, under event fees.
+    const history = await api('/wallet/transactions?filter=events', { token: student.token });
     assert.deepEqual(
       history.body.transactions.map(({ kind, category, amountPaise, place }) => ({
         kind,
@@ -85,9 +85,9 @@ describe('paying the entry fee', () => {
         amountPaise,
         place,
       })),
-      [{ kind: 'event_fee', category: 'workshops', amountPaise: -FEE, place: event.title }],
+      [{ kind: 'event_fee', category: 'events', amountPaise: -FEE, place: event.title }],
     );
-    assert.equal((await api('/wallet', { token: student.token })).body.spending.workshops, FEE);
+    assert.equal((await api('/wallet', { token: student.token })).body.spending.events, FEE);
   });
 
   test('a guest pays the same way', async () => {

@@ -16,18 +16,19 @@ const MAX_RUPEES = 5_000;
 const FILTERS = [
   { value: 'all', label: 'All' },
   { value: 'topups', label: 'Top-ups' },
-  { value: 'payments', label: 'Payments' },
+  { value: 'events', label: 'Event fees' },
   { value: 'coupons', label: 'Coupons' },
 ];
 
 const rupees = (paise) => formatRupees(paise, { zero: '₹0' });
 
+// The wallet pays for paid events and coupons. Stalls are paid outside the
+// app, with paper coupons from the DoSM desk or by UPI.
 export default function Wallet() {
-  const { user, can } = useAuth();
-  // Guests reach this page as "Transactions"; stalls only receive money.
+  const { user } = useAuth();
+  // Guests reach this page as "Transactions".
   const title = user.role === 'visitor' ? 'Transactions' : 'Wallet';
   useDocumentTitle(title);
-  const canTopUp = can('wallet:topup');
   const wallet = useQuery({
     queryKey: ['wallet'],
     queryFn: () => api('/wallet'),
@@ -38,33 +39,23 @@ export default function Wallet() {
     <>
       <PageHeader
         title={title}
-        subtitle={
-          canTopUp ? 'Top up, pay at stalls and see every rupee.' : 'What your stall has been paid, payment by payment.'
-        }
+        subtitle="Top up for paid events and coupons, and see every rupee."
         stats={
           data && (
             <>
               <StatCard icon="wallet" label="Balance" value={rupees(data.balancePaise)} />
-              {canTopUp ? (
-                <>
-                  <StatCard icon="arrow-up-right" label="Spent" value={rupees(data.spentPaise)} />
-                  <StatCard icon="plus" label="Top-ups" value={data.topUps} />
-                </>
-              ) : (
-                <StatCard icon="arrow-down-left" label="Received" value={rupees(data.receivedPaise)} />
-              )}
+              <StatCard icon="arrow-up-right" label="Spent" value={rupees(data.spentPaise)} />
+              <StatCard icon="plus" label="Top-ups" value={data.topUps} />
             </>
           )
         }
       />
       {wallet.isError && <ErrorState error={wallet.error} onRetry={() => wallet.refetch()} />}
-      {canTopUp && (
-        <div className="wallet-top">
-          <TopUpCard />
-          <SpendingCard wallet={data} />
-        </div>
-      )}
-      <TransactionsCard canTopUp={canTopUp} />
+      <div className="wallet-top">
+        <TopUpCard />
+        <SpendingCard wallet={data} />
+      </div>
+      <TransactionsCard />
     </>
   );
 }
@@ -122,7 +113,7 @@ function TopUpCard() {
 
   const showProblem = checked && problem;
   return (
-    <Card title="Top up" subtitle="Add money to pay at stalls, buy coupons and register for paid events.">
+    <Card title="Top up" subtitle="Add money to register for paid events and to buy coupons.">
       <form className="topup-form" onSubmit={submit} noValidate aria-label="Top up">
         <div className="chip-row" role="group" aria-label="Amount">
           {AMOUNT_CHIPS.map((paise) => (
@@ -173,8 +164,7 @@ function TopUpCard() {
 }
 
 const CATEGORIES = [
-  { key: 'merch', label: 'Merch' },
-  { key: 'workshops', label: 'Workshops' },
+  { key: 'events', label: 'Event fees' },
   { key: 'coupons', label: 'Coupons' },
 ];
 
@@ -204,7 +194,7 @@ function SpendingCard({ wallet }) {
   );
 }
 
-function TransactionsCard({ canTopUp }) {
+function TransactionsCard() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [text, setText] = useState('');
@@ -248,7 +238,7 @@ function TransactionsCard({ canTopUp }) {
               type="search"
               value={text}
               maxLength={100}
-              placeholder="Search by place"
+              placeholder="Event or coupon"
               onChange={(e) => setText(e.target.value)}
             />
           </span>
@@ -288,7 +278,7 @@ function TransactionsCard({ canTopUp }) {
             </Empty>
           ) : (
             <Empty title="No transactions yet">
-              <p>{canTopUp ? 'Top up to start paying at stalls.' : 'Payments to your stall show up here.'}</p>
+              <p>Top-ups, event fees and coupons show up here.</p>
             </Empty>
           )
         }
@@ -300,7 +290,7 @@ function TransactionsCard({ canTopUp }) {
                 <thead>
                   <tr>
                     <th scope="col">Date</th>
-                    <th scope="col">Place</th>
+                    <th scope="col">What for</th>
                     <th scope="col" className="num">
                       Amount
                     </th>

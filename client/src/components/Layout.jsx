@@ -14,9 +14,7 @@ import { Loading } from './States.jsx';
 const PAGES = {
   events: { to: '/events', label: 'Events', icon: 'calendar', permission: 'event:read' },
   schedule: { to: '/schedule', label: 'My schedule', short: 'Schedule', icon: 'clock', permission: 'event:register' },
-  // A guest's passes live on the My QR page, as the page draft has it.
-  passes: { to: '/qr', label: 'My passes', icon: 'ticket', permission: 'event:register' },
-  myQr: { to: '/qr', label: 'My QR', icon: 'qr', permission: 'qr:create' },
+  passes: { to: '/passes', label: 'My passes', icon: 'ticket', permission: 'event:register' },
   coupons: { to: '/coupons', label: 'Coupons', icon: 'tag', permission: 'coupon:buy' },
   desk: { to: '/desk', label: 'Coupon desk', short: 'Desk', icon: 'qr', permission: 'coupon:issue' },
   map: { to: '/map', label: 'Campus map', short: 'Map', icon: 'map' },
@@ -36,10 +34,11 @@ const PAGES = {
 
 // The side panel for each kind of account, in the order it is shown.
 const PANELS = {
-  student: ['events', 'schedule', 'myQr', 'wallet', 'coupons', 'map', 'profile'],
+  student: ['events', 'schedule', 'passes', 'wallet', 'coupons', 'map', 'profile'],
   visitor: ['events', 'passes', 'coupons', 'transactions', 'map', 'profile'],
   club: ['myEvents', 'eventRequests', 'gate', 'events', 'profile'],
-  vendor: ['wallet', 'events', 'profile'],
+  // Stalls are paid outside the app, with paper coupons or by UPI.
+  vendor: ['events', 'profile'],
   admin: ['bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],
   coupon_desk: ['desk', 'events', 'profile'],
 };

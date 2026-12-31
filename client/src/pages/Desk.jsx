@@ -5,10 +5,10 @@ import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { useDocumentTitle } from '../components/Layout.jsx';
-import { clock, useSecondsLeft, withDeadline } from '../components/LiveQr.jsx';
 import { Card, PageHeader, StatCard } from '../components/Page.jsx';
 import { PassQr } from '../components/PassDialog.jsx';
 import { Empty, ErrorState, Loading } from '../components/States.jsx';
+import { clock, useSecondsLeft, withDeadline } from '../countdown.js';
 import { festDateTime, festDayKey, formatDay, formatRupees, formatTime } from '../format.js';
 
 // The server's desk QR lives 30 seconds; a new one is fetched every 20, so the

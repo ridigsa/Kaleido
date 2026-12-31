@@ -8,12 +8,10 @@ export const ROLES = Object.freeze(['student', 'visitor', 'club', 'vendor', 'adm
 // The columns make the policy easy to scan, so Prettier leaves this table alone.
 // prettier-ignore
 export const PERMISSIONS = Object.freeze({
-  'wallet:use':      ['student', 'visitor', 'vendor'], // not clubs: they are paid outside the app
+  'wallet:use':      ['student', 'visitor'], // clubs and stalls are paid outside the app
   'wallet:topup':    ['student', 'visitor'],
   'coupon:buy':      ['student', 'visitor'], // order, collect at the desk, see own coupons
   'coupon:issue':    ['coupon_desk'],       // set out offers and show the desk QR
-  'qr:create':       ['student', 'visitor'], // show a QR to pay from wallet or with a coupon
-  'qr:redeem':       ['vendor'],            // scan, verify and redeem that QR at a stall
   'room:read':       ['student', 'club', 'vendor', 'admin'],
   'room:manage':     ['admin'],
   'booking:request': ['club'],

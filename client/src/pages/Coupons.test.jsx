@@ -50,18 +50,15 @@ const activeCoupon = {
   status: 'active',
   expiresAt: '2027-01-17T20:30:00.000Z',
   receivedAt: '2027-01-15T06:00:00.000Z',
-  redeemedAt: null,
-  redeemedBy: null,
 };
-const usedCoupon = {
+const expiredCoupon = {
   ...activeCoupon,
   id: 'cp-0',
   code: 'CPN-AAAA-BBBB',
   label: 'Snack coupon',
   valuePaise: 5_000,
-  status: 'redeemed',
-  redeemedAt: '2027-01-15T08:31:00.000Z',
-  redeemedBy: { name: 'Chai Corner Stall' },
+  status: 'expired',
+  expiresAt: '2027-01-15T08:31:00.000Z',
 };
 const waitingOrder = {
   id: 'ord-1',
@@ -79,9 +76,8 @@ const wallet = {
   balancePaise: 45_000,
   status: 'active',
   spentPaise: 0,
-  receivedPaise: 0,
   topUps: 1,
-  spending: { merch: 0, workshops: 0, coupons: 0 },
+  spending: { events: 0, coupons: 0 },
 };
 
 function routes(user = users.student, { mine = { orders: [], coupons: [] }, extra = {} } = {}) {
@@ -99,21 +95,21 @@ const headerOf = (call, name) =>
   Object.entries(call.headers ?? {}).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
 
 describe('coupons', () => {
-  it('shows active coupons, the counts, and where used ones went', async () => {
-    fakeApi(routes(users.student, { mine: { orders: [], coupons: [activeCoupon, usedCoupon] } }));
+  it('shows collected coupons, the counts, and expired ones', async () => {
+    fakeApi(routes(users.student, { mine: { orders: [], coupons: [activeCoupon, expiredCoupon] } }));
     renderApp('/coupons');
 
-    const active = (await screen.findByRole('heading', { name: 'Active coupons' })).closest('section');
-    const tile = (await within(active).findByText('CPN-7K2M-Q9XD')).closest('li');
+    const collected = (await screen.findByRole('heading', { name: 'Collected coupons' })).closest('section');
+    const tile = (await within(collected).findByText('CPN-7K2M-Q9XD')).closest('li');
     expect(tile).toHaveTextContent('₹100');
     expect(tile).toHaveTextContent('Food court coupon');
-    expect(statValue('Active')).toHaveTextContent('1');
-    expect(statValue('Used')).toHaveTextContent('1');
+    expect(tile).toHaveTextContent('Collected Fri, 15 Jan, 11:30');
+    expect(statValue('Waiting')).toHaveTextContent('0');
+    expect(statValue('Collected')).toHaveTextContent('1');
     expect(statValue('Worth')).toHaveTextContent('₹100');
 
-    const past = screen.getByRole('region', { name: 'Used and expired' });
-    expect(within(past).getByText('Used')).toBeInTheDocument();
-    expect(within(past).getByText(/at Chai Corner Stall/)).toBeInTheDocument();
+    const past = screen.getByRole('region', { name: 'Expired' });
+    expect(within(past).getByText('Snack coupon')).toBeInTheDocument();
     // Nothing is waiting, so the desk card stays away.
     expect(screen.queryByRole('heading', { name: 'Waiting at the DoSM desk' })).not.toBeInTheDocument();
   });
@@ -219,15 +215,15 @@ describe('coupons', () => {
     scanned.text = DESK_QR;
     await user.click(within(dialog).getByRole('button', { name: 'Pretend to scan' }));
     expect(
-      await within(dialog).findByText('Collected. Your ₹100 Food court coupon is ready to use.'),
+      await within(dialog).findByText('Collected. Take your ₹100 Food court coupon from the desk and hand it over at a stall.'),
     ).toBeInTheDocument();
     const post = calls.find((c) => c.path === '/api/coupons/orders/ord-1/collect');
     expect(post.body).toEqual({ payload: DESK_QR });
 
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    const active = screen.getByRole('region', { name: 'Active coupons' });
-    expect(await within(active).findByText('CPN-7K2M-Q9XD')).toBeInTheDocument();
+    const card = screen.getByRole('region', { name: 'Collected coupons' });
+    expect(await within(card).findByText('CPN-7K2M-Q9XD')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Waiting at the DoSM desk' })).not.toBeInTheDocument();
   });
 
@@ -299,7 +295,7 @@ describe('coupons', () => {
     await user.type(box, 'K7M-2QX');
     await user.click(within(form).getByRole('button', { name: 'Collect' }));
     expect(
-      await within(dialog).findByText('Collected. Your ₹100 Food court coupon is ready to use.'),
+      await within(dialog).findByText('Collected. Take your ₹100 Food court coupon from the desk and hand it over at a stall.'),
     ).toBeInTheDocument();
     expect(calls.filter((c) => c.path.endsWith('/collect')).map((c) => c.body)).toEqual([
       { code: 'k7m2qz' },
@@ -307,39 +303,15 @@ describe('coupons', () => {
     ]);
   });
 
-  it('shows a coupon QR for the stall to scan', async () => {
-    const calls = fakeApi(
-      routes(users.student, {
-        mine: { orders: [], coupons: [activeCoupon] },
-        extra: {
-          'POST /api/qr': ({ body }) =>
-            reply(201, {
-              id: 'qr-c1',
-              kind: 'coupon',
-              amountPaise: 10_000,
-              couponId: body.couponId,
-              ttlSeconds: 120,
-              payload: 'KLD1.example-coupon-payload',
-            }),
-          'GET /api/qr/:id': () => ({ id: 'qr-c1', status: 'active', usedAt: null, usedBy: null }),
-        },
-      }),
-    );
-    const user = userEvent.setup();
+  it('has no coupon QR: the paper coupon is what a stall takes', async () => {
+    const calls = fakeApi(routes(users.student, { mine: { orders: [], coupons: [activeCoupon] } }));
     renderApp('/coupons');
 
-    await user.click(await screen.findByRole('button', { name: 'Show QR for Food court coupon, ₹100' }));
-
-    const card = screen.getByRole('region', { name: 'Coupon QR' });
-    expect(await within(card).findByRole('img', { name: 'Coupon QR for Food court coupon, ₹100' })).toBeInTheDocument();
-    expect(within(card).getByRole('status')).toHaveTextContent('Active');
-    expect(calls.find((c) => c.path === '/api/qr').body).toEqual({ kind: 'coupon', couponId: 'cp-1' });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Show QR for Food court coupon, ₹100' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      ),
-    );
+    const collected = (await screen.findByRole('heading', { name: 'Collected coupons' })).closest('section');
+    expect(await within(collected).findByText('CPN-7K2M-Q9XD')).toBeInTheDocument();
+    expect(within(collected).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Coupon QR' })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.path.startsWith('/api/qr'))).toBe(false);
   });
 
   it('is not offered to a club', async () => {

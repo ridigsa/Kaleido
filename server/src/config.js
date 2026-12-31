@@ -25,10 +25,9 @@ export const config = Object.freeze({
     audience: 'kaleido-api',
   }),
   qr: Object.freeze({
-    // Signs the QR codes shown at stalls. Optional in development (a separate
-    // key is then derived from JWT_SECRET); required in production.
+    // Signs event passes and the DoSM desk QR. Optional in development (a
+    // separate key is then derived from JWT_SECRET); required in production.
     secret: env.QR_SECRET || null,
-    ttlSeconds: Number(env.QR_TTL_SECONDS ?? 120),
   }),
 });
 
@@ -49,7 +48,4 @@ if (config.qr.secret !== null && config.qr.secret.length < 32) {
 }
 if (isProduction && (config.qr.secret === null || /change-me/i.test(config.qr.secret))) {
   throw new Error('Set QR_SECRET to its own long random value before running in production.');
-}
-if (!Number.isInteger(config.qr.ttlSeconds) || config.qr.ttlSeconds < 30 || config.qr.ttlSeconds > 600) {
-  throw new Error('QR_TTL_SECONDS must be a whole number from 30 to 600.');
 }

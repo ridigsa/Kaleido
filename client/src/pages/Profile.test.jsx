@@ -25,13 +25,13 @@ describe('profile', () => {
     expect(within(card).queryByText('Faculty adviser')).not.toBeInTheDocument();
   });
 
-  it('tells people who pay what a stall and the desk see of them', async () => {
+  it('tells people who buy coupons what the desk sees of them', async () => {
     fakeApi(signedInAs(users.visitor));
     renderApp('/profile');
 
     const card = await screen.findByRole('region', { name: 'Who sees what' });
-    expect(within(card).getByText(/A stall you pay sees only your first name, the amount and the time/)).toBeInTheDocument();
     expect(within(card).getByText(/The DoSM desk sees your first name/)).toBeInTheDocument();
+    expect(within(card).queryByText(/A stall you pay/)).not.toBeInTheDocument();
   });
 
   it('has no privacy note for an account that never pays', async () => {

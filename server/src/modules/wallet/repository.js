@@ -6,13 +6,12 @@ export async function findWalletOfOwner(db, ownerId) {
   return rows[0] ?? null;
 }
 
-/** Money out of and into one wallet, per ledger kind, with a count of each. */
+/** Money out of one wallet, per ledger kind, with a count of each. */
 export async function totalsByKind(db, walletId) {
   const { rows } = await db.query(
     `SELECT t.kind::text AS kind,
             count(*)::int AS count,
-            coalesce(sum(-e.amount_paise) FILTER (WHERE e.amount_paise < 0), 0)::bigint AS out_paise, -- sum() of bigint is numeric
-            coalesce(sum(e.amount_paise) FILTER (WHERE e.amount_paise > 0), 0)::bigint AS in_paise
+            coalesce(sum(-e.amount_paise) FILTER (WHERE e.amount_paise < 0), 0)::bigint AS out_paise -- sum() of bigint is numeric
        FROM ledger_entries e
        JOIN ledger_transactions t ON t.id = e.txn_id
       WHERE e.wallet_id = $1
@@ -22,16 +21,13 @@ export async function totalsByKind(db, walletId) {
   return rows;
 }
 
-// What a line of history is called. The other side of a payment is shown as
-// an organisation's name or, for a person, the first name only. Kinds are
-// compared as text so a kind added by a later migration needs no change here.
+// What a line of history is called. Kinds are compared as text so a kind
+// added by a later migration needs no change here.
 const PLACE = `
   CASE t.kind::text
     WHEN 'topup' THEN 'Wallet top-up'
     WHEN 'coupon_purchase' THEN coalesce(t.metadata->>'label', 'Coupon')
-    WHEN 'coupon_redeem' THEN 'Coupon redeemed'
     WHEN 'event_fee' THEN coalesce(t.metadata->>'eventTitle', 'Event fee')
-    WHEN 'wallet_payment' THEN coalesce(other.org_name, split_part(other.full_name, ' ', 1), 'Payment')
     ELSE coalesce(t.memo, initcap(t.kind::text))
   END`;
 
@@ -46,14 +42,6 @@ export async function listEntries(db, { walletId, kinds, search, before, limit }
             t.created_at, t.metadata->>'method' AS method, ${PLACE} AS place
        FROM ledger_entries e
        JOIN ledger_transactions t ON t.id = e.txn_id
-       LEFT JOIN LATERAL (
-         SELECT u.org_name, u.full_name
-           FROM ledger_entries o
-           JOIN wallets w ON w.id = o.wallet_id
-           JOIN users u ON u.id = w.owner_id
-          WHERE o.txn_id = e.txn_id AND o.wallet_id <> e.wallet_id
-          LIMIT 1
-       ) other ON true
       WHERE e.wallet_id = $1
         AND ($2::text[] IS NULL OR t.kind::text = ANY ($2))
         AND ($3::bigint IS NULL OR e.id < $3)

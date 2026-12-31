@@ -10,12 +10,12 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | --- | --- | --- |
 | 1. Foundation | Database schema, JWT login, role-based access, seed data | Done |
 | 2. Wallet top-up | Mock payment top-up through the ledger, with idempotency keys | Done |
-| 3. QR payments | Signed, expiring, single-use QRs that vendors verify and redeem | Done |
+| 3. QR payments | Signed, expiring, single-use QRs that vendors verify and redeem | Removed: stalls are paid with paper coupons or UPI, outside the app (see [Paying at stalls](#paying-at-stalls)) |
 | 4. Rooms and bookings | Room search, booking requests, admin approval, no double booking | Done |
 | 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
 | 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
 | 7. Event pages | Event list and page, my schedule with pass QR, room bookings, organiser forms, footfall, gate screen | Done |
-| 8. Wallet and admin pages | Top-up and QR payment screens, vendor scanner, admin dashboard | In progress: wallet page done |
+| 8. Wallet and admin pages | Top-up screen, admin dashboard | In progress: wallet page done |
 
 ## Quick start
 
@@ -86,7 +86,7 @@ Run from the repository root.
 | `npm test` | Run the server tests, then the client tests |
 | `npm run test:server` | Every server test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another, against the real database |
 | `npm run test:client` | The page tests (Vitest and Testing Library, with `fetch` replaced by a fake API in `client/src/test/fake-api.jsx`) |
-| `npm run test:race` | Fire parallel redeems, payments and approvals at the API and check that nothing is spent or booked twice (see below) |
+| `npm run test:race` | Fire parallel coupon collections, orders and approvals at the API and check that nothing is spent or booked twice (see below) |
 | `npm run test:overlap` | Two admins approve two overlapping bookings at the same moment; exactly one may win (see below) |
 | `npm run lint` | ESLint and a Prettier check over `server/` (both must pass) |
 | `npm run format` | Rewrite `server/` in the Prettier style |
@@ -103,7 +103,7 @@ server/
   scripts/seed.js         Demo users (one per role) and the campus rooms
   scripts/migrate.js      Applies pending migrations; refuses if applied ones changed
   scripts/db-reset.js     Drop, re-apply every migration, re-seed
-  test/race.test.js       Concurrency test: parallel redeems, debits and approvals
+  test/race.test.js       Concurrency test: parallel collections, debits and approvals
   test/booking-overlap.test.js  Two admins approving overlapping bookings at once
   test/migrate.test.js    Migration runner: order, checksums, rollback, locking
   test/transaction-retry.test.js  withTransaction retries 40001 and 40P01
@@ -117,10 +117,9 @@ server/
     db.js                 Postgres pool, withTransaction (with retries), database ping
     auth/                 Password hashing, JWT, role/permission matrix
     middleware/           Request id, request log, authenticate, requireRole, requirePermission, errors
-    routes/               health (/health, /ready), auth (login, me, logout-all), admin, wallet (top-up, balance, history), qr, rooms, bookings
-    services/             Business logic that spans tables (top-up, QR payments, rooms, bookings)
+    routes/               health (/health, /ready), auth (login, me, logout-all), admin, wallet (top-up, balance, history), rooms, bookings
+    services/             Business logic that spans tables (top-up, rooms, bookings)
     lib/ledger.js         Posts ledger legs in deadlock-safe order
-    lib/qr.js             Signs and checks the text inside payment QRs
     lib/validation.js     Shared input rules (date-times must carry a time zone)
     lib/logger.js         JSON logger (pino) with secret keys redacted
     lib/request-context.js  The current request's id and logger (AsyncLocalStorage)
@@ -147,15 +146,13 @@ client/
 
 ## Roles and permissions
 
-Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is. Clubs and departments have no wallet: the students' union funds them outside the app. DoSM, the Department of Sponsorship and Marketing, has its own **Coupon desk** role: it is the only body that issues coupons.
+Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is. Clubs and departments have no wallet: the students' union funds them outside the app. Stalls have none either: they take paper coupons and UPI. DoSM, the Department of Sponsorship and Marketing, has its own **Coupon desk** role: it is the only body that issues coupons.
 
 | Permission | Student | Visitor | Club | Vendor | Admin | DoSM |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: |
-| Use wallet, see own history | ✓ | ✓ | | ✓ | | |
+| Use wallet, see own history | ✓ | ✓ | | | | |
 | Top up wallet | ✓ | ✓ | | | | |
 | Order coupons from the wallet, collect them at the DoSM desk | ✓ | ✓ | | | | |
-| Show a QR to pay (from the wallet or with a coupon) | ✓ | ✓ | | | | |
-| Verify and redeem payment QRs at a stall | | | | ✓ | | |
 | Set out coupon offers, show the desk QR, see collections | | | | | | ✓ |
 | View rooms and availability | ✓ | | ✓ | ✓ | ✓ | |
 | Request events, and room bookings for the approved ones | | | ✓ | | | |
@@ -174,10 +171,10 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 
 | Account | Side panel |
 | --- | --- |
-| Student | Events, My schedule, My QR, Wallet, Coupons, Campus map, Profile |
+| Student | Events, My schedule, My passes, Wallet, Coupons, Campus map, Profile |
 | Visitor | Events, My passes, Coupons, Transactions, Campus map, Profile |
 | Club or department | My events, Event requests, Gate check-in, Events, Profile |
-| Vendor | Wallet, Events, Profile |
+| Vendor | Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
 | Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
 
@@ -194,12 +191,12 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Gate | `/gate` | Clubs, admins | Check people in by camera or typed code; look up a pass to cancel it or issue a new QR |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests (linked from Event requests); admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick one of your approved events, a time (an event's preferred time fills in) and a headcount, see the free rooms, send a request |
-| My QR (visitors: My passes) | `/qr` | Students, visitors | Pay a stall: pick an amount (₹1 to ₹5,000), make a one-time QR and show it; it counts down its two minutes and turns to Used (with the stall's name) or Expired on its own, and the balance updates once a stall scans it. The next pass large, with its backup code, and every pass with its state; a pass opens full screen. Too little balance links to the wallet |
-| Wallet (visitors: Transactions) | `/wallet` | Students, visitors, vendors | Balance, money spent and number of top-ups (a stall sees money received instead). Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (merch, workshops, coupons) and the full history: filter by top-ups, payments or coupons, search by place, signed amounts, older lines on demand |
-| Coupons | `/coupons` | Students, visitors | Active coupons, used ones and what the active ones are worth. Orders waiting at the DoSM desk come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. If the camera won't work, the six-character code under the desk QR can be typed instead. Each active coupon shows its value, last day and code, and Show QR makes a one-time QR to spend it at a stall, which turns Used on its own. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Used and expired coupons are listed last. No refunds |
+| My passes | `/passes` | Students, visitors | The next pass large, with its backup code, and every pass with its state; a pass opens full screen. `/qr` opens it too |
+| Wallet (visitors: Transactions) | `/wallet` | Students, visitors | Balance, money spent and number of top-ups. Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (event fees, coupons) and the full history: filter by top-ups, event fees or coupons, search by event or coupon, signed amounts, older lines on demand |
+| Coupons | `/coupons` | Students, visitors | Orders waiting at the DoSM desk, coupons collected and what they are worth. Waiting orders come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. If the camera won't work, the six-character code under the desk QR can be typed instead. DoSM then hands over a paper coupon, which is what a stall takes; each collected coupon shows its value, when it was collected, its last day and its code. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Expired coupons are listed last. No refunds |
 | Coupon desk | `/desk` | DoSM | The desk QR, large, renewed every 20 seconds (each lasts 30) with a countdown, and under it a six-character code to type for a phone whose camera won't work; what was handed over in the last 12 hours with the buyer's first name, refreshed every 5 seconds; each offer with its waiting and collected counts, a button to close or reopen it, and a form for a new one (name, ₹10 to ₹2,000, order-by date and time on the campus clock). Closed and ended offers fold away under their own heading |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
-| Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (a stall: first name, amount and time; the DoSM desk: first name; an event's organisers at the gate: full name); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
+| Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (the DoSM desk: first name; an event's organisers at the gate: full name); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
 
 Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
@@ -228,8 +225,8 @@ The seed also adds two requests from the club: Robotics Showcase waits for appro
 
 1. Sign in as the student (top up on **Wallet** if the balance is low), open **Coupons** and order the Snack coupon. It shows under "Waiting at the DoSM desk".
 2. On another screen, sign in as DoSM. **Coupon desk** shows the desk QR.
-3. On the student's phone, press **Collect** and point the camera at the desk QR, or type the code shown under it. The coupon moves to Active coupons, and the desk lists the handover with the student's first name.
-4. Press **Show QR** on the coupon. A stall spends it through the QR payment API (see [QR payments](#qr-payments)).
+3. On the student's phone, press **Collect** and point the camera at the desk QR, or type the code shown under it. The coupon moves to Collected coupons, and the desk lists the handover with the student's first name.
+4. DoSM hands over the paper coupon, and the student pays a stall with it. The app follows a coupon no further than the desk (see [Paying at stalls](#paying-at-stalls)).
 
 The camera needs a secure page, as above. If it is refused or broken, the dialog says so and points to the typed code, which works the same way.
 
@@ -247,14 +244,10 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ token, user, permissions }`. Signs out every other device |
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
 | `GET` | `/api/admin/users` | admin | All users with wallet balances |
-| `GET` | `/api/wallet` | student, visitor, vendor | Own balance, spending by category (merch, workshops, coupons), money received and number of top-ups |
-| `GET` | `/api/wallet/transactions` | student, visitor, vendor | Own history, newest first: `?filter=all\|topups\|payments\|coupons&q=&before=&limit=`. Each line is signed (+ in, − out) and names the other side: a stall or club by its name, a person by first name only |
+| `GET` | `/api/wallet` | student, visitor | Own balance, spending by category (`events`, `coupons`) and number of top-ups |
+| `GET` | `/api/wallet/transactions` | student, visitor | Own history, newest first: `?filter=all\|topups\|events\|coupons&q=&before=&limit=`. Each line is signed (+ in, − out) and names what it paid for: the event or the coupon |
 | `POST` | `/api/wallet/topup` | student, visitor | Load money from the mock gateway (see below) |
-| `POST` | `/api/qr` | student, visitor | Create a single-use payment QR (see below) |
-| `GET` | `/api/qr/:id` | the QR's holder | Is my QR still active, used (and where) or expired? |
-| `POST` | `/api/qr/verify` | vendor | Check a scanned QR and see what it pays, without using it |
-| `POST` | `/api/qr/redeem` | vendor | Redeem a scanned QR: money moves and the QR is used up |
-| `GET` | `/api/coupons` | student, visitor | Own orders still waiting at the DoSM desk, and own coupons (active, redeemed with the stall's name, or expired) |
+| `GET` | `/api/coupons` | student, visitor | Own orders still waiting at the DoSM desk, and own coupons (collected or expired) |
 | `GET` | `/api/coupons/offers` | student, visitor | The coupons on offer now |
 | `POST` | `/api/coupons/orders` | student, visitor | `{ offerId }` with an `Idempotency-Key` header. Pays from the wallet; `201` with the order and new balance, `200` with `replayed: true` on a retry (see Coupons below) |
 | `POST` | `/api/coupons/orders/:id/collect` | the order's buyer | `{ payload }`: the desk QR the phone scanned, or `{ code }`: the code typed from under it (one of the two). Makes the coupon; a second scan gets `200` and the same order |
@@ -325,76 +318,21 @@ Sending a key this user has already used returns the **original** result with `2
 
 The ledger header, both ledger legs (gateway debit, wallet credit), the balance change and the audit row are written in one database transaction, so a failure at any step leaves nothing behind and the same key can be retried.
 
-### QR payments
+### Paying at stalls
 
-The payer's phone shows a QR. The stall scans it, checks what it pays, then redeems it. Each QR pays for one thing, once, and expires after `QR_TTL_SECONDS` (default 120).
+Stalls are paid outside the app, in one of two ways: with a paper coupon collected from the DoSM desk, or by UPI. Neither can be followed by the app as it happens, so stalls have no wallet, no scanner and no sales figures in Kaleido.
 
-**1. Payer creates a QR** (student or club):
-
-```http
-POST /api/qr
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{ "kind": "wallet_payment", "amountPaise": 12000 }
-```
-
-- `kind: "wallet_payment"` pays `amountPaise` (₹1 to ₹5,000) from the wallet. It is refused up front if the balance can't cover it.
-- `kind: "coupon"` with `couponId` spends one of the payer's active coupons, for its full value.
-- `vendorId` (optional) means only that stall can redeem the QR. A coupon bought for one stall always gives a QR bound to that stall.
-
-Response `201 Created`. Draw `payload` as the QR image on the client.
-
-```json
-{
-  "id": "…", "kind": "wallet_payment", "amountPaise": 12000, "coupon": null, "vendorId": null,
-  "createdAt": "…", "expiresAt": "…", "ttlSeconds": 120,
-  "payload": "KLD1.q8Zr0bXJ2mVn4kT1sYc7aw.1798227346.Xb1…43 chars…"
-}
-```
-
-**2. Stall verifies it** (vendor): `POST /api/qr/verify` with `{ "payload": "KLD1…" }` returns the amount, the payer's first name (`holder: { firstName }`) and the coupon (if any). Nothing is used up. A stall never sees a payer's full name, email, balance or account id: the redeem answer, its replay and the stall's history carry the first name only.
-
-**3. Stall redeems it** (vendor): `POST /api/qr/redeem` with the same body. It returns `201` with the ledger transaction id and the stall's new balance. If the same stall sends it again (for example after losing the response), it gets the original result with `200`, `"replayed": true` and `Idempotent-Replayed: true`, and no money moves.
-
-The payer can poll `GET /api/qr/:id` to see when the QR has been paid.
-
-| Error | When |
-| --- | --- |
-| `400 qr_invalid` | Not a Kaleido QR: forged, edited, truncated, signed with another key, or never issued |
-| `409 qr_already_used` | Someone already redeemed it |
-| `410 qr_expired` | Past its expiry |
-| `403 qr_wrong_vendor` | It was made for a different stall |
-| `409 insufficient_funds` / `wallet_frozen` / `holder_inactive` | The payer can't pay right now. The QR is **not** used up and still works once fixed |
-| `409 coupon_not_active` | The coupon was already spent (for example through another QR), voided or expired |
-
-**What is inside the QR:** `KLD1.<nonce>.<expiry>.<signature>`, about 80 characters.
-- The nonce is 16 random bytes.
-- The expiry is in unix seconds.
-- The signature is HMAC-SHA256 over the rest, with `QR_SECRET`. In development, when `QR_SECRET` is unset, a separate key is derived from `JWT_SECRET`.
-- The database stores only `sha256(nonce)`. Neither a forged QR nor a copy of the `qr_tokens` table can produce a payable QR.
-- Expiry and single use are decided by the database, on its own clock.
-
-**How redemption is atomic:** one database transaction does all of the following:
-
-1. Claims the QR with a single conditional update: `UPDATE qr_tokens SET used_at = now() … WHERE nonce_hash = $1 AND used_at IS NULL AND expires_at > now()`, which also checks the stall and that the payer is active.
-2. Writes the ledger transaction. For a coupon it also flips the coupon to `redeemed`.
-3. Posts both legs:
-   - wallet payment: payer → stall;
-   - coupon: `COUPON_FLOAT` → stall.
-4. Writes the audit row.
-
-If two stalls scan the same QR at the same moment, the second update waits for the first and then matches nothing. If the payment fails, for example because the balance is too low, the claim rolls back with it.
+An earlier version let a phone show a signed, single-use QR that a stall scanned to take money from the wallet or spend a coupon. It was removed once the fest settled on paper coupons and UPI. Its table, `qr_tokens`, and the triggers on it stay in the first migration, since applied migrations are never edited; nothing writes to them now.
 
 ### Coupons
 
 Only DoSM issues coupons. It sets out offers (for example a ₹100 food court coupon), and students and guests order them in the app:
 
 1. **Order** (`POST /api/coupons/orders`): the value moves from the buyer's wallet to `COUPON_FLOAT` at once, in one transaction with the order and its audit row. The order is `ordered`. The `Idempotency-Key` works as for a top-up: a retry returns the first order, and a key reused for another offer gets `422 idempotency_key_reused`. Too little balance is `409 insufficient_funds`; a closed or past offer is `409 offer_closed`.
-2. **Collect at the desk**: the DoSM screen shows a QR (`KLC1.<desk>.<expiry>.<signature>`) that changes every 30 seconds. The buyer's phone scans it and sends it with `POST /api/coupons/orders/:id/collect`. The server checks the signature (its own key, so a payment QR can't pass), the expiry and that the desk account is still active, then locks the order, makes the coupon and marks the order `collected`, all in one transaction. A photo of the desk QR sent to someone elsewhere has expired by the time it arrives.
+2. **Collect at the desk**: the DoSM screen shows a QR (`KLC1.<desk>.<expiry>.<signature>`) that changes every 30 seconds. The buyer's phone scans it and sends it with `POST /api/coupons/orders/:id/collect`. The server checks the signature (its own key, so an event pass can't pass), the expiry and that the desk account is still active, then locks the order, makes the coupon and marks the order `collected`, all in one transaction. A photo of the desk QR sent to someone elsewhere has expired by the time it arrives.
 
    **Camera not working:** under the QR the screen shows a six-character code (Crockford base 32, so no I, L, O or U) that changes every minute, signed with the desk QR's key. The buyer types it and the app sends `{ code }` instead of `{ payload }`. Case, spaces and dashes don't matter, and O reads as 0, I and L as 1. The code just replaced still works until the next change, so one read as it changes goes through. There are about a billion codes, and an account gets 30 tries a minute, so guessing is hopeless.
-3. **Spend**: the coupon is now like any other: `POST /api/qr` with `kind: "coupon"` at a stall.
+3. **Spend**: DoSM hands over a paper coupon, and the buyer pays a stall with it. The app follows the coupon no further.
 
 | Error | Meaning |
 | --- | --- |
@@ -527,17 +465,17 @@ Errors you will see:
 
 | Scenario | What it fires | What it asserts |
 | --- | --- | --- |
-| One QR, many stalls | 20 different stalls redeem the same QR at the same moment | Exactly one `201` and 19 `409 qr_already_used`. One ledger transaction. The payer is debited once and only the winning stall is credited |
-| One QR, one stall | The same stall sends the same QR 20 times at once | Exactly one `201` and 19 `200` replays, all naming the same transaction. Money moves once |
-| Low balance | 20 payments of ₹10, each with its own QR, against a ₹50 balance | Exactly 5 succeed and 15 get `409 insufficient_funds`. The balance never goes below zero at any point, checked against `balance_after` on every ledger entry. The balance equals the ledger sum, and the refused QRs stay unused |
+| One coupon, many scans | The buyer's phone sends the same desk QR for one order 20 times at once | Exactly one `201` and 19 `200` replays, all naming the same coupon. One coupon is made for the order |
+| One order, one key | The same order, with the same `Idempotency-Key`, sent 20 times at once | Exactly one `201` and 19 `200` replays, all naming the same order. The buyer is debited once |
+| Low balance | 20 orders of a ₹10 coupon, each with its own key, against a ₹50 balance | Exactly 5 succeed and 15 get `409 insufficient_funds`. The balance never goes below zero at any point, checked against `balance_after` on every ledger entry, and the balance equals the ledger sum |
 | Overlapping bookings | 20 requests for one room, every pair overlapping, all approved at the same moment | Exactly one `200` and 19 `409 booking_conflict`, each naming the winner. The 19 stay pending, and no two approved bookings overlap |
 | Back-to-back bookings | 20 adjacent half-hour slots in the same room, all approved at the same moment | All 20 approved: the constraint blocks overlaps, not neighbours |
 
 Each scenario runs 5 rounds by default, because a race that is lost only sometimes is still a bug. For more rounds, set `RACE_ROUNDS`, for example `RACE_ROUNDS=50 npm run test:race`. Any unexpected response, such as a `500`, shows up in the failure diff.
 
 The test has been checked against deliberately broken code:
-- With the single-use check removed from both the code and the database, one QR was redeemed 4 times, and the test failed.
-- With the `wallet_no_overdraft` constraint dropped, all 20 payments went through against ₹50, and the test failed.
+- With the row lock removed from collecting an order, the unique rule in the database still let only one coupon through, but the other 19 scans got `409` instead of replays, and the test failed.
+- With the `wallet_no_overdraft` constraint dropped, all 20 payments went through against ₹50, and the test failed. That check was made when the scenario spent through payment QRs; coupon orders debit through the same ledger insert and the same constraint.
 - With the `booking_no_overlap` constraint dropped, all 20 overlapping requests were approved, and the test failed.
 
 The script creates its own accounts (emails ending in `@race.kaleido.test`) and room in the database named by `DATABASE_URL`. `npm run db:reset` removes them. It refuses to run when `NODE_ENV=production`.
@@ -568,17 +506,8 @@ The rules that protect money and rooms are enforced inside PostgreSQL ([`server/
 - The ledger is append-only: `UPDATE`, `DELETE` and `TRUNCATE` are blocked by triggers.
 - A paid registration must point at an `event_fee` payment, by the attendee, of exactly the event's fee from their wallet into `FEST_FEES`; a trigger refuses anything else, and one payment covers one registration (`UNIQUE`). The fee on the registration is copied from the event, never taken from the request.
 
-**Payment QRs and coupons**
-- A QR is checked against its HMAC signature before the database is asked anything. The signing key never reaches the database, which stores only a hash of each QR's nonce.
-- Redeeming marks the QR used in the same transaction that moves the money. Either both happen or neither does, and two simultaneous scans cannot both succeed.
-- Triggers on `qr_tokens` enforce the following, whatever code runs against the table:
-  - a used QR can never be unused;
-  - its amount, holder and expiry can't be edited;
-  - it can't be marked used after expiry, by a non-vendor, or by a stall other than the one it was made for;
-  - rows can't be deleted.
-- A QR can live at most 15 minutes (`CHECK` constraint).
-- Every redemption, and every rejected one (forged, reused, expired, unpaid), is written to the audit log. The audit log never contains the QR text.
-- A coupon is spent by a conditional update (`WHERE status = 'active'`), so even two valid QRs for one coupon can't both spend it. A redeemed or voided coupon can never become active again, and its value and code cannot be edited.
+**Coupons**
+- A voided coupon can never become active again, and a coupon's value and code cannot be edited.
 - A coupon order is collected under a row lock, and the coupon reuses the order's purchase transaction (unique in both tables), so five scans at once still make one coupon. A collected order can't change, an order's price can't be edited, and orders can't be deleted.
 
 **Bookings**
@@ -644,4 +573,4 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 
 ## Database tables
 
-`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `coupon_offers`, `coupon_orders`, `qr_tokens`, `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).
+`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `coupon_offers`, `coupon_orders`, `qr_tokens` (unused since stall payments left the app), `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).

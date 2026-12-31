@@ -59,7 +59,7 @@ The events module (`server/src/modules/events/`) follows the layering the rest o
 | Repository | `repository.js` | Parameterised SQL | Decisions |
 | Database | `0003_events.sql`, `0007`, `0008` | Seat limits, uniqueness, slots inside bookings, pass rules, fees, approval | |
 
-The older phases (wallet, QR payments, rooms, bookings) keep routes and services in `server/src/routes` and `server/src/services`, with SQL in the services. Moving them into modules is a separate refactor.
+The older phases (wallet top-up, rooms, bookings) keep routes and services in `server/src/routes` and `server/src/services`, with SQL in the services. Moving them into modules is a separate refactor.
 
 ### A request, start to finish
 
@@ -82,7 +82,7 @@ erDiagram
   coupon_offers ||--o{ coupon_orders : "ordered as"
   users ||--o{ coupon_orders : "orders"
   coupon_orders ||--o| coupons : "collected as"
-  users ||--o{ qr_tokens : "shows"
+  users ||--o{ qr_tokens : "showed (unused now)"
   rooms ||--o{ bookings : "booked as"
   users ||--o{ bookings : "requests"
   users ||--o{ events : "hosts"
@@ -265,7 +265,7 @@ The `registrations_decide_pass` trigger decides this, so no code path can regist
 
 The QR shows `KLP1.<pass id>.<version>.<expiry>.<nonce>.<signature>`:
 
-- **Signature:** HMAC-SHA256 with a key derived (HKDF, `pass-token-signing-v1`) from the server secret. It is separate from the payment QR key and the JWT key, so one kind of token can never stand in for another. It is compared in constant time.
+- **Signature:** HMAC-SHA256 with a key derived (HKDF, `pass-token-signing-v1`) from the server secret. It is separate from the DoSM desk QR key and the JWT key, so one kind of token can never stand in for another. It is compared in constant time.
 - **Expiry:** the end of the slot.
 - **Version and nonce:** stored on the pass. **Reissuing** adds 1 to the version and draws a new nonce and a new typed code, so every earlier QR and code stops working. **Revoking** is final, and the `passes_guard` trigger refuses any change after it.
 - The token is rebuilt from the stored row whenever the holder opens their pass, so it doesn't need to be stored. Only the holder can open it; anyone else gets 404.
@@ -380,7 +380,6 @@ Organiser pages (bookings, event management, gate), the wallet and the DoSM desk
 ### Server state and forms
 
 - **Queries:** keys are grouped by domain (`events`, `schedule`, `bookings`, `rooms`, `wallet`, `coupons`), so one mutation can refresh everything it affects. Registering invalidates `events` and `schedule`; approving a booking invalidates `bookings` and `rooms`; approving an event invalidates the `events` lists, so the admin's queue and the club's list both catch up; ordering a coupon invalidates `coupons` and `wallet`.
-- **Live QRs:** a payment QR on My QR and a coupon QR on Coupons use one `LiveQr` component. It counts down, asks the server every 3 seconds whether the QR was used, and when it was, invalidates the keys it was given (`wallet`, plus `coupons` for a coupon) so the balance and the coupon list catch up.
 - **Writes that return the row:** editing an event returns the whole event, so the event's page and My events write it straight into the cache instead of fetching again. Both edit the poster and slots through the same parts (`components/EventEditing.jsx`) and share the event's cache entry, so a slot added on one shows on the other.
 - **Retries:** only network failures and 5xx responses are retried, at most twice. A 4xx is an answer, and retrying it would repeat the same refusal.
 - **Forms:** react-hook-form with zod schemas that mirror the server's limits (booking length 15 minutes to 12 hours, title length, a fee of at most ₹1,00,000 with at most two decimals). They catch mistakes before a request is sent. The server validates again and its message is shown if it still refuses.
@@ -445,7 +444,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | `club` role covers clubs and departments, told apart by `users.org_type` | They have the same permissions. One role keeps the permission table small. |
 | Visitors have a wallet; clubs and departments don't | Visitors top up to buy coupons and pay for paid events. Clubs are funded by the students' union outside the app, so a club wallet would only ever show nothing. |
 | Wallet history pages by ledger entry id, not by page number | Entry ids only grow, so a page that starts "before entry 812" never repeats or skips a line while new payments arrive. |
-| A stall sees a payer by first name only, in its history and when it checks or redeems a QR | A stall needs to tell two customers apart at the counter, not to know who they are. The first name is cut from the full name in SQL, so the full name never leaves the database for a stall. Profile tells students and guests exactly who sees what. |
+| Stalls are paid outside the app, with paper coupons from the DoSM desk or by UPI | That is how the fest's stalls take money, and the app can't follow either as it happens. Payment QRs were built first and then taken out, so the app shows nothing it can't know: no stall wallet, scanner or sales figures. A wallet pays only for paid events and coupons. |
 | First sign-in must change the password (`must_change_password`) | Visitors get their first password from another student body. It is checked on every request in `authenticate`, so an old token can't skip it. |
 | Posters stored in their own table, checked by magic bytes, at most 1 MB | Event rows stay small for lists. A renamed file can't be served as an image. No file storage service or upload library is needed. |
 | Numbered, checksummed migrations | Every database has the same history, and an edited migration is refused. |
@@ -468,7 +467,7 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Colour tokens by role (card, text, strong…), and dark mode swaps their values | Pages never name a palette colour, so one set of rules serves both themes. Dark mode swaps cream with forest and mist with moss, and every text pair keeps at least 4.5:1. |
 | Text goes on cards or at the top of the page, never on the low end of the ombre | The bottom of the gradient is too dark (light theme) or too light (dark theme) for text. The map credits sit inside their cards for that reason. |
 | Red only for errors and danger; warnings use a strong edge on a soft green | The five greens are the whole palette, and red keeps one meaning. |
-| Side panel per kind of account, still filtered by permission | The order and names fit each role (a visitor's My QR page is "My passes", as in the page draft), and a page can't show to a role the server would refuse. |
+| Side panel per kind of account, still filtered by permission | The order and names fit each role (a guest's wallet page is "Transactions", as in the page draft), and a page can't show to a role the server would refuse. |
 | DM Sans bundled from npm, not loaded from a font service | The default Content Security Policy allows only fonts from the app itself, and no request leaves the campus network for it. |
 | Student ID and faculty adviser have no edit endpoint | They come from college records when the account is loaded. A CHECK keeps each on the right kind of account, and student IDs are unique whatever the letter case. |
 | The schedule's day runs 09:00 to 02:00, and a slot starting before 05:00 belongs to the night before | A midnight jam is part of that evening's programme, which is how people plan a fest night. The registrations table still shows each slot's real date. |
@@ -478,15 +477,15 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 | Events load 24 at a time with "Show more", not numbered pages | Headliners and the club groups read as one list; page numbers would cut a club's events in two. |
 | The open event is a drawer named in the URL (`?event=`) | Back closes it, a link to it can be shared, and the event's own page still works in a new tab. |
 | A top-up's Idempotency-Key is made when the amount is chosen and kept until it succeeds | Pressing Add money again after a timeout or a 503 sends the same key, so the server returns the first result instead of charging twice. A new amount or a finished top-up gets a new key. |
-| A payment QR's countdown runs from when it arrived, by the phone's own clock, and its status is asked for every 3 seconds while it is active | A phone set to the wrong time still shows the right two minutes. Polling stops once the QR is used or expired, and one last check runs when time is up, in case it was scanned in the final seconds. |
+| The desk QR's countdown runs from when it arrived, by the device's own clock (`countdown.js`) | A desk screen set to the wrong time still shows the right number of seconds. |
 | An event's fee is paid in the registration's own transaction, into one `FEST_FEES` wallet | A full slot or a short balance undoes both, so nobody pays for a seat they didn't get. Clubs have no wallets, and the students' union pays them out of `FEST_FEES` outside the app. |
 | The fee's ledger key is `event-fee:<slot>` | A person registers for a slot once, so the slot is a natural key: a second try, even at the same moment, finds it taken and pays nothing. No client key is needed. |
 | A trigger checks a paid registration against its payment | The fee, the payer and the two wallets are checked where no code path can skip them. The event row is held `FOR SHARE` by the pass trigger that runs first, so the fee can't change between the check and the commit. |
 | Paying asks once more on the event page | Money leaves the wallet and can't come back, so one click must not do it. |
 | Coupon orders are their own table, not a new coupon status | A coupon must exist and be spendable the moment it is made; an order is money paid for one not yet handed over. Keeping them apart left the coupon rules and triggers untouched. |
 | An order pays at once; the coupon is made at the desk | The money is safe in `COUPON_FLOAT` while the order waits, and the desk scan only has to prove the buyer was there. |
-| The desk QR is shared by the queue and changes every 30 seconds | One code on a screen serves a line of people. Its short life, not single use, stops a photo being collected from elsewhere, and its own signing key keeps it apart from payment QRs. |
-| The desk screen asks for a new QR every 20 seconds, and the buyer's phone ignores any QR not starting `KLC1.` | Ten seconds of overlap means the code on screen is never one about to expire. A pass or payment QR in view of the camera is never sent as a collection. |
+| The desk QR is shared by the queue and changes every 30 seconds | One code on a screen serves a line of people. Its short life, not single use, stops a photo being collected from elsewhere, and its own signing key keeps it apart from event passes. |
+| The desk screen asks for a new QR every 20 seconds, and the buyer's phone ignores any QR not starting `KLC1.` | Ten seconds of overlap means the code on screen is never one about to expire. A pass in view of the camera is never sent as a collection. |
 | A six-character typed code under the desk QR, changing every minute, with the last one still accepted | It covers a refused permission or a broken camera, as the typed pass code does at the gate. Typing takes longer than scanning, so it lives longer than the QR, and the one just replaced still counts. It is an HMAC of the desk and the minute, so nothing is stored, and the server tries each working desk's current and last code. |
 | Collecting is a dialog over the Coupons page, opened from the waiting order | The buyer is standing at the desk; one press opens the camera for that order, and the result stays until Done, like the gate's result card. |
 | Closed and ended offers fold away on the desk | They pile up over a fest; the open ones are what DoSM works with. |

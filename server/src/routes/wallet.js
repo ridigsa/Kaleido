@@ -11,7 +11,7 @@ export const walletRouter = Router();
 walletRouter.use(authenticate);
 
 // GET /api/wallet               balance, spending by category, number of top-ups
-// GET /api/wallet/transactions  ?filter=all|topups|payments|coupons&q=&before=&limit=
+// GET /api/wallet/transactions  ?filter=all|topups|events|coupons&q=&before=&limit=
 walletRouter.get('/', requirePermission('wallet:use'), wallet.getWallet);
 walletRouter.get('/transactions', requirePermission('wallet:use'), wallet.listTransactions);
 

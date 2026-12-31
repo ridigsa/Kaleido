@@ -7,20 +7,19 @@ const wallet = (overrides = {}) => ({
   balancePaise: 45_000,
   status: 'active',
   spentPaise: 15_000,
-  receivedPaise: 0,
   topUps: 2,
-  spending: { merch: 9_000, workshops: 0, coupons: 6_000 },
+  spending: { events: 9_000, coupons: 6_000 },
   ...overrides,
 });
 
 const entry = (overrides = {}) => ({
   id: 10,
   transactionId: 'txn-10',
-  kind: 'wallet_payment',
-  category: 'merch',
+  kind: 'event_fee',
+  category: 'events',
   amountPaise: -9_000,
   balanceAfterPaise: 45_000,
-  place: 'Chai Corner Stall',
+  place: 'Robotics Workshop',
   createdAt: '2026-01-15T13:00:00.000Z',
   ...overrides,
 });
@@ -63,12 +62,13 @@ describe('wallet', () => {
     const spending = screen.getByRole('region', {
       name: 'Spending by category',
     });
-    const merch = within(spending).getByText('Merch').closest('li');
-    expect(merch).toHaveTextContent('₹90');
-    expect(within(spending).getByText('Workshops').closest('li')).toHaveTextContent('₹0');
+    expect(within(spending).getByText('Event fees').closest('li')).toHaveTextContent('₹90');
+    expect(within(spending).getByText('Coupons').closest('li')).toHaveTextContent('₹60');
+    expect(within(spending).queryByText('Merch')).not.toBeInTheDocument();
 
     const rows = within(await screen.findByRole('table')).getAllByRole('row');
-    expect(rows[1]).toHaveTextContent('Chai Corner Stall');
+    expect(rows[0]).toHaveTextContent('What for');
+    expect(rows[1]).toHaveTextContent('Robotics Workshop');
     expect(rows[1]).toHaveTextContent('−₹90');
     expect(rows[2]).toHaveTextContent('Top-up by UPI');
     expect(rows[2]).toHaveTextContent('+₹500');
@@ -186,7 +186,7 @@ describe('wallet', () => {
       'GET /api/wallet/transactions': ({ query }) =>
         query.before
           ? {
-              transactions: [entry({ id: 3, place: 'Older stall' })],
+              transactions: [entry({ id: 3, place: 'Older workshop' })],
               nextBefore: null,
             }
           : { transactions: [entry()], nextBefore: 10 },
@@ -195,8 +195,8 @@ describe('wallet', () => {
     renderApp('/wallet');
 
     await user.click(await screen.findByRole('button', { name: 'Show older' }));
-    expect(await screen.findByText('Older stall')).toBeInTheDocument();
-    expect(screen.getByText('Chai Corner Stall')).toBeInTheDocument();
+    expect(await screen.findByText('Older workshop')).toBeInTheDocument();
+    expect(screen.getByText('Robotics Workshop')).toBeInTheDocument();
     expect(calls.at(-1).query).toMatchObject({ filter: 'all', before: '10' });
 
     const show = screen.getByRole('group', { name: 'Show' });
@@ -204,9 +204,13 @@ describe('wallet', () => {
     await screen.findByRole('button', { name: 'Top-ups', pressed: true });
     expect(calls.at(-1).query).toMatchObject({ filter: 'topups' });
 
-    await user.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'chai{Enter}');
-    await screen.findByText('Chai Corner Stall');
-    expect(calls.at(-1).query).toMatchObject({ filter: 'topups', q: 'chai' });
+    await user.click(within(show).getByRole('button', { name: 'Event fees' }));
+    await screen.findByRole('button', { name: 'Event fees', pressed: true });
+    expect(calls.at(-1).query).toMatchObject({ filter: 'events' });
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'robotics{Enter}');
+    await screen.findByText('Robotics Workshop');
+    expect(calls.at(-1).query).toMatchObject({ filter: 'events', q: 'robotics' });
   });
 
   it('says how to start when there is nothing yet', async () => {
@@ -217,7 +221,7 @@ describe('wallet', () => {
           balancePaise: 0,
           spentPaise: 0,
           topUps: 0,
-          spending: { merch: 0, workshops: 0, coupons: 0 },
+          spending: { events: 0, coupons: 0 },
         }),
       'GET /api/wallet/transactions': () => ({
         transactions: [],
@@ -227,7 +231,7 @@ describe('wallet', () => {
     renderApp('/wallet');
 
     expect(await screen.findByText('No transactions yet')).toBeInTheDocument();
-    expect(screen.getByText('Top up to start paying at stalls.')).toBeInTheDocument();
+    expect(screen.getByText('Top-ups, event fees and coupons show up here.')).toBeInTheDocument();
   });
 
   it('is called Transactions for a guest', async () => {
@@ -245,38 +249,8 @@ describe('wallet', () => {
     expect(screen.getByRole('button', { name: 'Add money' })).toBeInTheDocument();
   });
 
-  it('shows a stall what it received, with no top-up', async () => {
-    fakeApi({
-      ...signedInAs(users.vendor),
-      'GET /api/wallet': () =>
-        wallet({
-          balancePaise: 120_000,
-          spentPaise: 0,
-          receivedPaise: 120_000,
-          topUps: 0,
-        }),
-      'GET /api/wallet/transactions': () => ({
-        transactions: [
-          entry({
-            amountPaise: 9_000,
-            balanceAfterPaise: 120_000,
-            place: 'Payment from Demo',
-          }),
-        ],
-        nextBefore: null,
-      }),
-    });
-    renderApp('/wallet');
-
-    expect(await screen.findByText('Received', { selector: 'dt' })).toBeInTheDocument();
-    expect(statValue('Received')).toHaveTextContent('₹1,200');
-    expect(screen.queryByText('Spent', { selector: 'dt' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add money' })).not.toBeInTheDocument();
-    expect(await screen.findByText('+₹90')).toBeInTheDocument();
-  });
-
-  it('is not offered to a club, which has no wallet', async () => {
-    const calls = fakeApi(signedInAs(users.club));
+  it.each([['club'], ['vendor']])('is not offered to a %s, which has no wallet', async (role) => {
+    const calls = fakeApi(signedInAs(users[role]));
     renderApp('/wallet');
 
     expect(await screen.findByText('This page is not available for your account')).toBeInTheDocument();

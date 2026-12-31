@@ -10,7 +10,7 @@ import { formatDay, formatTime, formatTimeRange, hostName } from '../format.js';
 import { DAY_HOURS, DAY_START_HOUR, assignLanes, dayStart, festNightKey, passState, placeOnDay } from '../schedule.js';
 
 export default function Schedule() {
-  // A guest's "My passes" is the My QR page; this one is still open to them.
+  // "My passes" is a page of its own; this one is still open to guests.
   const title = 'My schedule';
   useDocumentTitle(title);
   const schedule = useQuery({ queryKey: ['schedule'], queryFn: () => api('/events/schedule') });
@@ -186,7 +186,7 @@ const STATE_LABELS = {
   cancelled: { text: 'Cancelled', className: 'tag tag-full' },
 };
 
-/** Every registration (or every pass, on My QR) with its pass state and a way to open it. */
+/** Every registration (or every pass, on My passes) with its pass state and a way to open it. */
 export function AllRegistrations({
   registrations,
   onOpenPass,

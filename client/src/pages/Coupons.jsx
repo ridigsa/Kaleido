@@ -1,5 +1,6 @@
-// Coupons: order one from the wallet, collect it at the DoSM desk by scanning
-// the QR on the desk's screen, then spend it at a stall with a one-time QR.
+// Coupons: order one from the wallet, then collect it at the DoSM desk by
+// scanning the QR on the desk's screen. DoSM hands over a paper coupon, and
+// that paper is what a stall takes; the app does not follow it further.
 import { Suspense, lazy, useCallback, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -7,7 +8,6 @@ import { api } from '../api.js';
 import Dialog from '../components/Dialog.jsx';
 import { TextField } from '../components/Field.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
-import LiveQr, { withDeadline } from '../components/LiveQr.jsx';
 import { Card, PageHeader, StatCard } from '../components/Page.jsx';
 import { Empty, ErrorState, Loading } from '../components/States.jsx';
 import { formatDay, formatRupees, formatTime } from '../format.js';
@@ -29,14 +29,8 @@ export default function Coupons() {
   const [collecting, setCollecting] = useState(null);
   const closeCollect = useCallback(() => setCollecting(null), []);
 
-  // A coupon QR, made when Show QR is pressed.
-  const makeQr = useMutation({
-    mutationFn: (coupon) =>
-      api('/qr', { method: 'POST', body: { kind: 'coupon', couponId: coupon.id } }).then(withDeadline),
-  });
-
   const coupons = mine.data?.coupons ?? [];
-  const active = coupons.filter((c) => c.status === 'active');
+  const collected = coupons.filter((c) => c.status === 'active');
   const past = coupons.filter((c) => c.status !== 'active');
   const waiting = mine.data?.orders ?? [];
 
@@ -44,13 +38,17 @@ export default function Coupons() {
     <>
       <PageHeader
         title="Coupons"
-        subtitle="Prepaid vouchers. Show the QR at the stall and the whole value is spent."
+        subtitle="Order in the app, collect a paper coupon at the DoSM desk, then hand it over at a stall."
         stats={
           mine.data && (
             <>
-              <StatCard icon="tag" label="Active" value={active.length} />
-              <StatCard icon="receipt" label="Used" value={past.filter((c) => c.status === 'redeemed').length} />
-              <StatCard icon="wallet" label="Worth" value={rupees(active.reduce((sum, c) => sum + c.valuePaise, 0))} />
+              <StatCard icon="clock" label="Waiting" value={waiting.length} />
+              <StatCard icon="tag" label="Collected" value={collected.length} />
+              <StatCard
+                icon="wallet"
+                label="Worth"
+                value={rupees(collected.reduce((sum, c) => sum + c.valuePaise, 0))}
+              />
             </>
           )
         }
@@ -58,10 +56,7 @@ export default function Coupons() {
       {mine.isError && <ErrorState error={mine.error} onRetry={() => mine.refetch()} />}
       {/* At the desk, collecting is the one thing to do, so it comes first. */}
       {waiting.length > 0 && <WaitingCard orders={waiting} onCollect={setCollecting} />}
-      <div className="wallet-top">
-        <ActiveCard loading={mine.isPending} coupons={active} makeQr={makeQr} />
-        <CouponQrCard makeQr={makeQr} />
-      </div>
+      <CollectedCard loading={mine.isPending} coupons={collected} />
       <OrderCard />
       {past.length > 0 && <PastCard coupons={past} />}
       {collecting && <CollectDialog order={collecting} onClose={closeCollect} />}
@@ -147,7 +142,7 @@ function CollectDialog({ order, onClose }) {
       </h2>
       {collect.isSuccess ? (
         <p className="success" role="status">
-          Collected. Your {rupees(order.valuePaise)} {order.label} is ready to use.
+          Collected. Take your {rupees(order.valuePaise)} {order.label} from the desk and hand it over at a stall.
         </p>
       ) : (
         <>
@@ -200,10 +195,9 @@ function CollectDialog({ order, onClose }) {
   );
 }
 
-function ActiveCard({ loading, coupons, makeQr }) {
-  const shown = makeQr.variables?.id;
+function CollectedCard({ loading, coupons }) {
   return (
-    <Card title="Active coupons">
+    <Card title="Collected coupons" subtitle="Paper coupons from the DoSM desk. Hand one over at a stall to pay.">
       {loading ? (
         <Loading label="Loading your coupons" />
       ) : coupons.length === 0 ? (
@@ -216,42 +210,14 @@ function ActiveCard({ loading, coupons, makeQr }) {
             <li key={coupon.id} className="coupon-tile">
               <span className="coupon-value">{rupees(coupon.valuePaise)}</span>
               <span className="coupon-label">{coupon.label}</span>
+              <span className="muted small">Collected {when(coupon.receivedAt)}</span>
               {coupon.expiresAt && <span className="muted small">Until {when(coupon.expiresAt)}</span>}
               <span className="muted small">
                 Code <code>{coupon.code}</code>
               </span>
-              <button
-                type="button"
-                aria-label={`Show QR for ${coupon.label}, ${rupees(coupon.valuePaise)}`}
-                aria-pressed={shown === coupon.id}
-                disabled={makeQr.isPending}
-                onClick={() => makeQr.mutate(coupon)}
-              >
-                Show QR
-              </button>
             </li>
           ))}
         </ul>
-      )}
-    </Card>
-  );
-}
-
-function CouponQrCard({ makeQr }) {
-  const coupon = makeQr.variables;
-  return (
-    <Card title="Coupon QR" subtitle={coupon ? coupon.label : undefined} className="coupon-qr-card">
-      {makeQr.isIdle && <p className="muted">Press Show QR on a coupon, then let the stall scan it.</p>}
-      {makeQr.isPending && <Loading label="Making the QR" />}
-      {makeQr.isError && <ErrorState error={makeQr.error} />}
-      {makeQr.isSuccess && (
-        <LiveQr
-          key={makeQr.data.id}
-          qr={makeQr.data}
-          alt={`Coupon QR for ${coupon.label}, ${rupees(coupon.valuePaise)}`}
-          expiredText="This QR ran out before a stall scanned it. The coupon is still yours: press Show QR again."
-          refresh={[['coupons'], ['wallet']]}
-        />
       )}
     </Card>
   );
@@ -355,11 +321,11 @@ function OrderCard() {
   );
 }
 
-const PAST_LABELS = { redeemed: 'Used', expired: 'Expired', void: 'Cancelled' };
+const PAST_LABELS = { redeemed: 'Used', expired: 'Expired', void: 'Withdrawn' };
 
 function PastCard({ coupons }) {
   return (
-    <Card title="Used and expired">
+    <Card title="Expired">
       <div className="table-scroll">
         <table>
           <thead>
@@ -378,14 +344,7 @@ function PastCard({ coupons }) {
                 <td className="num">{rupees(coupon.valuePaise)}</td>
                 <td>
                   <span className="tag">{PAST_LABELS[coupon.status] ?? coupon.status}</span>{' '}
-                  {coupon.status === 'redeemed' ? (
-                    <span className="muted small">
-                      {coupon.redeemedBy ? `at ${coupon.redeemedBy.name}, ` : ''}
-                      {when(coupon.redeemedAt)}
-                    </span>
-                  ) : (
-                    coupon.expiresAt && <span className="muted small">{when(coupon.expiresAt)}</span>
-                  )}
+                  {coupon.expiresAt && <span className="muted small">{when(coupon.expiresAt)}</span>}
                 </td>
               </tr>
             ))}

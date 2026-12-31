@@ -5,7 +5,7 @@ export const WALLET_LIMITS = Object.freeze({ pageSize: 30, maxPageSize: 100 });
 export const transactionsQuery = z
   .object({
     // The filter chips on the wallet page.
-    filter: z.enum(['all', 'topups', 'payments', 'coupons']).default('all'),
+    filter: z.enum(['all', 'topups', 'events', 'coupons']).default('all'),
     q: z
       .string()
       .trim()

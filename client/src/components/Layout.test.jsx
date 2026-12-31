@@ -16,11 +16,11 @@ async function panelLinks() {
 
 describe('side panel', () => {
   it.each([
-    ['student', ['Events', 'My schedule', 'My QR', 'Wallet', 'Coupons', 'Campus map', 'Profile']],
+    ['student', ['Events', 'My schedule', 'My passes', 'Wallet', 'Coupons', 'Campus map', 'Profile']],
     ['visitor', ['Events', 'My passes', 'Coupons', 'Transactions', 'Campus map', 'Profile']],
     ['dosm', ['Coupon desk', 'Events', 'Profile']],
     ['club', ['My events', 'Event requests', 'Gate check-in', 'Events', 'Profile']],
-    ['vendor', ['Wallet', 'Events', 'Profile']],
+    ['vendor', ['Events', 'Profile']],
     ['admin', ['Bookings', 'Manage events', 'Gate check-in', 'Users', 'Events', 'Profile']],
   ])('shows a %s only their own pages, in order', async (role, expected) => {
     fakeApi(signedInAs(users[role]));
