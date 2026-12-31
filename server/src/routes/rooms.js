@@ -3,7 +3,15 @@ import { z } from 'zod';
 import { HttpError, parseOr400 } from '../lib/errors.js';
 import { DAY, isoDateTime } from '../lib/validation.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
-import { ROOM_KINDS, createRoom, getRoomSchedule, listRooms, updateRoom } from '../services/rooms.js';
+import {
+  ROOM_KINDS,
+  campusToday,
+  createRoom,
+  getRoomSchedule,
+  getTimetable,
+  listRooms,
+  updateRoom,
+} from '../services/rooms.js';
 
 export const roomsRouter = Router();
 
@@ -61,6 +69,8 @@ const roomPatch = z
 
 const idParam = z.object({ id: z.uuid() });
 
+const timetableQuery = z.object({ day: z.iso.date({ error: 'Give the day as YYYY-MM-DD' }).optional() });
+
 // GET /api/rooms?startsAt=&endsAt=&minCapacity=
 // With a slot, each room carries available (no approved overlap) and pendingRequests.
 roomsRouter.get('/', requirePermission('room:read'), async (req, res) => {
@@ -75,6 +85,12 @@ roomsRouter.get('/', requirePermission('room:read'), async (req, res) => {
     includeInactive: q.includeInactive === 'true',
   });
   res.json({ rooms });
+});
+
+// GET /api/rooms/timetable?day=YYYY-MM-DD   One campus day (today by default) across every booked room. Admins.
+roomsRouter.get('/timetable', requirePermission('room:manage'), async (req, res) => {
+  const { day } = parseOr400(timetableQuery, req.query);
+  res.json(await getTimetable({ day: day ?? campusToday() }));
 });
 
 // GET /api/rooms/:id/schedule?from=&to=   Approved bookings; defaults to the next 7 days.

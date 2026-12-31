@@ -344,6 +344,8 @@ The admin pages live in `server/src/modules/admin/`, with the same layers as eve
 
 `GET /api/admin/home` is the day at a glance, cut on the campus clock: every slot starting today with its counts, how many slots are under way, today's check-ins and their hours, the event requests and room bookings waiting with the oldest of each, and the money that moved today by kind. Its five queries run side by side. A transaction's amount is the sum of its credits, so a top-up, an event fee and a coupon order each count once. Check-in hours run from the first check-in to the current hour with the quiet hours as 0, so the bars read as a timeline. The list of slots is not capped: a fest day has tens of slots, and the card scrolls if there are more.
 
+The Rooms page keeps to the older `routes/rooms.js` and `services/rooms.js`, which it extends. `GET /api/rooms/timetable` lists one campus day's approved bookings by room; a booking that crosses midnight shows on both days. Switching a room off is refused while it has approved bookings still to come, so no approved event is left without a room. The check locks the room row (`FOR NO KEY UPDATE`) before it looks, the same lock approving a booking takes, and approving checks the room is still on. So when an approval and a switch-off land together one waits for the other, and the second sees the first: either the booking is approved and the switch-off is refused, or the room is off and the approval is refused. A test races the two six times and expects exactly one to go through each time. Pending requests for a room that is switched off stay pending; an admin can only reject them.
+
 ## Running it: ids, logs, retries, probes and shutdown
 
 ```mermaid

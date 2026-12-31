@@ -50,6 +50,7 @@ const PAGES = {
   manageEvents: { to: '/manage', label: 'Manage events', short: 'Manage', icon: 'star', permission: 'event:manage' },
   bookings: { to: '/bookings', label: 'Bookings', icon: 'clipboard', permission: 'booking:read' },
   gate: { to: '/gate', label: 'Gate check-in', short: 'Gate', icon: 'scan', permission: 'checkin:scan' },
+  rooms: { to: '/rooms', label: 'Rooms', icon: 'door', permission: 'room:manage' },
   users: { to: '/users', label: 'Users', icon: 'users', permission: 'user:manage' },
   stalls: { to: '/stalls', label: 'Stalls', icon: 'store', permission: 'stall:read' },
   stall: { to: '/stall', label: 'Stall profile', short: 'Stall', icon: 'store', permission: 'stall:manage' },
@@ -64,7 +65,7 @@ const PANELS = {
   // Stalls are paid outside the app, with paper coupons or by UPI.
   vendor: ['stall', 'events', 'profile'],
   // Admins work on a laptop, so their longer panel has no phone layout of its own.
-  admin: ['home', 'bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],
+  admin: ['home', 'bookings', 'manageEvents', 'gate', 'rooms', 'users', 'events', 'profile'],
   coupon_desk: ['desk', 'events', 'profile'],
 };
 const DEFAULT_PANEL = ['events', 'profile'];

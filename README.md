@@ -15,7 +15,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
 | 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
 | 7. Event pages | Event list and page, my schedule with pass QR, room bookings, organiser forms, footfall, gate screen | Done |
-| 8. Wallet and admin pages | Top-up screen; admin Home, Rooms, Users, Money, statistics for every club, Audit log, Announcements | In progress: wallet page and admin Home done |
+| 8. Wallet and admin pages | Top-up screen; admin Home, Rooms, Users, Money, statistics for every club, Audit log, Announcements | In progress: wallet page, admin Home and Rooms done |
 
 ## Quick start
 
@@ -182,7 +182,7 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 | Club or department | My events, Event requests, Registrations and passes, Event statistics, Events, Profile |
 | Vendor | Stall profile, Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
-| Admin | Home, Bookings, Manage events, Gate check-in, Users, Events, Profile |
+| Admin | Home, Bookings, Manage events, Gate check-in, Rooms, Users, Events, Profile |
 
 The top bar shows today's date on the campus clock, a dark-mode switch and the signed-in person, which links to Profile. Dark mode follows the system setting until it is switched; the choice is kept in the browser. The look comes from five greens (`#0F2A1D`, `#375534`, `#6B9071`, `#AEC3B0`, `#E3EED4`) on an ombre background, set as colour tokens at the top of `client/src/styles.css`.
 
@@ -197,6 +197,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Manage event | `/manage/:id` | Clubs, admins | Where the request stands: an admin approves it here, or turns it down with a note the club then sees. Edit details and upload a poster; once approved, book a room, add, move or remove slots, and see footfall by slot and by hour. The fee is fixed once approved |
 | Registrations and passes | `/registrations` | Clubs | Pick one of your events with slots (a slot running now first). Registrations, passes issued and checked in at the top. Everyone registered, by slot then first name: first name, student ID (or Guest), slot, when they registered, their pass (Ready, Used, Not used once the slot ended, or No pass needed) and when they checked in; chips for each pass state, a slot picker and a search for a first name, student ID or whole pass code; Show more; Download list gives the same rows as a CSV. Beside it, each slot's registrations against its seats, with a note once it is 95% full. Below, the latest registrations and check-ins (refreshed every 15 seconds) and Look up a pass, which can only issue a new QR. `?event=` keeps the pick |
 | Event statistics | `/statistics` | Clubs | Every one of your events with slots, together. Registrations, show-up rate (pass holders in slots that have started who came) and the busiest hour at the top. Registrations by day draws one line per event over the last 30 fest days: the event picked under Highlight (at first the one with the most registrations) in dark green, the others in a light grey behind it, with a dot on its first slot. Arrow keys or the pointer step through the days and read out that day's count and the total for all events; Show as a table lists every day. Beside it, who registered: students and guests, and with a pass or with no pass needed. Below, each event's slots, seats, registered, % filled, checked in and show-up, sorted by % filled, and footfall by hour of the day as bars. No money is shown |
+| Rooms | `/rooms` | Admins | How many rooms are open (and how many switched off), how many are booked today and how many are free now. Chips for each kind of room and a search by name or building narrow both cards. Every room by name, with its kind, seats and whether it is on; the headline venues are marked. Edit a room in its row (name, building, kind, seats, amenities) or add one; amenities stay in the forms because clubs see them when they book. Switch a room off or back on: a room with approved bookings still to come can't be switched off, and the refusal names them. Below, the timetable for today or any fest day: a row per booked room, each approved booking a bar named for its event and club, linking to Bookings |
 | Gate check-in | `/gate` | Admins | Checked in today, slots open and pass holders still to come. Check people in by camera or typed code, with a large green or red result and Next person. Beside it, the slots open now (from 3 hours before they start until they end), each with how many of its pass holders are in. Look up a pass by its code to see whose it is and issue a new QR; a pass can't be cancelled |
 | Room bookings | `/bookings` | Clubs, admins | Clubs see and cancel their requests (linked from Event requests); admins approve or reject pending ones |
 | Request a room | `/bookings/new` | Clubs | Pick one of your approved events, a time (an event's preferred time fills in) and a headcount, see the free rooms, send a request |
@@ -279,7 +280,8 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/rooms` | signed in | Rooms, smallest first. Add `startsAt` and `endsAt` to see which are free, and `minCapacity` to filter |
 | `GET` | `/api/rooms/:id/schedule` | signed in | A room's approved bookings (`from`, `to`; default the next 7 days) |
 | `POST` | `/api/rooms` | admin | Add a room |
-| `PATCH` | `/api/rooms/:id` | admin | Change a room, or close it with `isActive: false` |
+| `GET` | `/api/rooms/timetable` | admin | One campus day (`day`, YYYY-MM-DD; default today): each room with approved bookings that day, by name, with each booking's event and organiser; and `today.bookedRooms` and `today.freeNow` (open rooms with nothing on right now) |
+| `PATCH` | `/api/rooms/:id` | admin | Change a room, or switch it off with `isActive: false`. Refused with `409 room_has_bookings` while the room has approved bookings still to come; the message names up to three and `details.bookings` lists them all. Rooms carry `isHeadline` for the headline venues, set by the seed |
 | `POST` | `/api/bookings` | club | Request a room for one of your approved events (see below) |
 | `GET` | `/api/bookings` | club, admin | Bookings, filtered by `status`, `roomId`, `eventId`, `from`, `to`. Clubs see only their own. Each names its `event` |
 | `GET` | `/api/bookings/:id` | club, admin | One booking, with its review and cancellation |

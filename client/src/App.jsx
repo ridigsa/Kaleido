@@ -22,6 +22,7 @@ const Desk = lazy(() => import('./pages/Desk.jsx'));
 const Gate = lazy(() => import('./pages/Gate.jsx'));
 const Home = lazy(() => import('./pages/Home.jsx'));
 const Registrations = lazy(() => import('./pages/Registrations.jsx'));
+const Rooms = lazy(() => import('./pages/Rooms.jsx'));
 const Statistics = lazy(() => import('./pages/Statistics.jsx'));
 const StallProfile = lazy(() => import('./pages/StallProfile.jsx'));
 const Stalls = lazy(() => import('./pages/Stalls.jsx'));
@@ -157,6 +158,14 @@ export default function App() {
           element={
             <Allowed permission="stall:read">
               <Stalls />
+            </Allowed>
+          }
+        />
+        <Route
+          path="rooms"
+          element={
+            <Allowed permission="room:manage">
+              <Rooms />
             </Allowed>
           }
         />
