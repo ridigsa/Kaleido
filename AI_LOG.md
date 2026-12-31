@@ -247,3 +247,15 @@ if student passes are off then the footfall is the number of students whove regi
 
 **Work:** The README now opens with what the submission includes and where, the brief's baseline item by item with how Kaleido covers it, what goes beyond it, the tests, and how AI was used; the demo flows moved up beside the quick start. New `docs/SECURITY.md`, the one-page security and failure note. The prompts from 25 and 26 December were added to this log from the saved sessions, and the later entries are dated 27 to 31 December.
 
+**Prompt:** Run the frontend and backend
+
+**Work:** Both were already running on the latest code (the API on port 4000, the web app on 5173); opened the app in the browser.
+
+**Prompt:** Deploy this
+
+**Work:** Checked what a deploy needs: the API would also have to serve the built pages, and its security headers would block the poster images, which the browser shows from blob URLs. Stopped there, before choosing a host, for the next request.
+
+**Prompt:** Remove both of these from all profiles (screenshots of the "Who sees what" card and the "What your account can do" list)
+
+**Work:** Removed both from the profile page for every role, with their styles. The two tests for the privacy card became one per demo role that checks neither shows, and putting either back fails them. Client tests 271/271, build OK, and the student profile checked in a browser.
+

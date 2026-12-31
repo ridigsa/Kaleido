@@ -25,21 +25,15 @@ describe('profile', () => {
     expect(within(card).queryByText('Faculty adviser')).not.toBeInTheDocument();
   });
 
-  it('tells people who buy coupons what the desk sees of them', async () => {
-    fakeApi(signedInAs(users.visitor));
+  it.each(Object.keys(users))('has no privacy note or permission list for a %s', async (role) => {
+    fakeApi(signedInAs(users[role]));
     renderApp('/profile');
 
-    const card = await screen.findByRole('region', { name: 'Who sees what' });
-    expect(within(card).getByText(/The DoSM desk sees your first name/)).toBeInTheDocument();
-    expect(within(card).queryByText(/A stall you pay/)).not.toBeInTheDocument();
-  });
-
-  it('has no privacy note for an account that never pays', async () => {
-    fakeApi(signedInAs(users.club));
-    renderApp('/profile');
-
-    expect(await screen.findByRole('heading', { name: 'Dramatics Club Lead' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Who sees what' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign-in and security' })).toBeInTheDocument();
+    expect(screen.queryByText('Who sees what')).not.toBeInTheDocument();
+    expect(screen.queryByText('What your account can do')).not.toBeInTheDocument();
+    expect(screen.queryByText('coupon:buy')).not.toBeInTheDocument();
+    expect(screen.queryByText('event:read')).not.toBeInTheDocument();
   });
 
   it('the old account address still opens it', async () => {

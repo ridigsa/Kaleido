@@ -9,7 +9,7 @@ import { roleLabel } from '../roles.js';
 
 export default function Profile() {
   useDocumentTitle('Profile');
-  const { user, permissions } = useAuth();
+  const { user } = useAuth();
 
   return (
     <>
@@ -48,17 +48,6 @@ export default function Profile() {
         </dl>
       </Card>
 
-      {permissions.includes('coupon:buy') && (
-        <Card title="Who sees what">
-          <ul className="privacy-list">
-            <li>The DoSM desk sees your first name and the coupon you collect.</li>
-            <li>At the gate, the fest admins see your full name, to check the pass is yours.</li>
-            <li>An event&apos;s organisers see only your first name and student ID.</li>
-            <li>Your email and balance are shown only to you and the fest admins.</li>
-          </ul>
-        </Card>
-      )}
-
       <Card title="Sign-in and security">
         <div className="stack">
           <p>
@@ -67,17 +56,6 @@ export default function Profile() {
           <SignOut />
         </div>
       </Card>
-
-      <details className="card disclosure">
-        <summary>What your account can do</summary>
-        <ul className="perm-list">
-          {permissions.map((permission) => (
-            <li key={permission}>
-              <code>{permission}</code>
-            </li>
-          ))}
-        </ul>
-      </details>
     </>
   );
 }
