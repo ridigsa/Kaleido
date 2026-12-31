@@ -13,6 +13,7 @@ export const AUDIT_GROUPS = [
   ['rooms', { prefixes: ['room.', 'booking.'] }],
   ['coupons', { prefixes: ['coupon.'] }],
   ['stalls', { prefixes: ['stall.'] }],
+  ['announcements', { prefixes: ['announcement.'] }],
 ];
 
 export const AUDIT_GROUP_KEYS = AUDIT_GROUPS.map(([key]) => key);

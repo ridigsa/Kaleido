@@ -7,6 +7,7 @@ import { logger } from './lib/logger.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './modules/admin/routes.js';
+import { announcementsRouter } from './modules/announcements/routes.js';
 import { walletRouter } from './routes/wallet.js';
 import { roomsRouter } from './routes/rooms.js';
 import { bookingsRouter } from './routes/bookings.js';
@@ -20,6 +21,7 @@ import { logRequests, rememberMountPath } from './middleware/request-log.js';
 const API_ROUTERS = [
   ['/api/auth', authRouter],
   ['/api/admin', adminRouter],
+  ['/api/announcements', announcementsRouter],
   ['/api/wallet', walletRouter],
   ['/api/coupons', couponsRouter],
   ['/api/rooms', roomsRouter],

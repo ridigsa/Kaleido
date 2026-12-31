@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../api.js';
+import { LiveAnnouncements } from '../components/Announcements.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
 import { Card, PageHeader, StatCard } from '../components/Page.jsx';
 import { Empty, QueryView } from '../components/States.jsx';
@@ -31,6 +32,7 @@ export default function Home() {
 
   return (
     <>
+      <LiveAnnouncements page="/home" />
       <PageHeader
         title="Home"
         subtitle="Today at the fest, and what's waiting for you."

@@ -193,6 +193,7 @@ export async function auditPage(db, { group, pattern, day, before, limit, actorI
                   WHEN 'coupon_offer' THEN (SELECT label FROM coupon_offers WHERE id = a.entity_id::uuid)
                   WHEN 'coupon_order' THEN (SELECT label FROM coupon_orders WHERE id = a.entity_id::uuid)
                   WHEN 'stall' THEN (SELECT org_name FROM users WHERE id = a.entity_id::uuid)
+                  WHEN 'announcement' THEN (SELECT title FROM announcements WHERE id = a.entity_id::uuid)
                   WHEN 'stall_item' THEN coalesce((SELECT name FROM stall_items WHERE id = a.entity_id::uuid),
                                                   a.details->>'name')
                 END AS name,

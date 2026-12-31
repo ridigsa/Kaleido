@@ -30,6 +30,7 @@ export const PERMISSIONS = Object.freeze({
   'user:manage':     ['admin'],
   'audit:read':      ['admin'],
   'money:read':      ['admin'],             // the fest's money; clubs never see it
+  'announce:manage': ['admin'],             // post, change and end announcements; everyone reads their own
 });
 
 for (const [permission, roles] of Object.entries(PERMISSIONS)) {

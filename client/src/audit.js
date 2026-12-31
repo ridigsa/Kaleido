@@ -9,6 +9,7 @@ export const AUDIT_GROUPS = [
   ['rooms', 'Rooms'],
   ['coupons', 'Coupons'],
   ['stalls', 'Stalls'],
+  ['announcements', 'Announcements'],
 ];
 export const groupLabel = { ...Object.fromEntries(AUDIT_GROUPS), other: 'Other' };
 
@@ -25,6 +26,7 @@ export function describeAction({ action, details = {}, subject, room }) {
   const roomName = subject ?? 'a room';
   const coupon = subject ?? 'a coupon';
   const item = subject ?? 'an item';
+  const notice = subject ?? details.title ?? 'an announcement';
   const money = (paise) => formatRupees(paise ?? 0, { zero: '₹0' });
   switch (action) {
     case 'auth.login':
@@ -111,6 +113,12 @@ export function describeAction({ action, details = {}, subject, room }) {
       return `Changed ${item} on their menu`;
     case 'stall.item_remove':
       return `Took ${item} off their menu`;
+    case 'announcement.create':
+      return `Posted the announcement “${notice}”`;
+    case 'announcement.update':
+      return `Edited the announcement “${notice}”`;
+    case 'announcement.end':
+      return `Ended the announcement “${notice}”`;
     default:
       return action;
   }

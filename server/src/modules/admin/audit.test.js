@@ -238,6 +238,7 @@ describe("today's audit figures", () => {
       { group: 'rooms', count: 4 },
       { group: 'coupons', count: 0 },
       { group: 'stalls', count: 0 },
+      { group: 'announcements', count: 0 },
     ]);
     assert.deepEqual(fillGroups([{ group: 'other', count: 2 }]).at(-1), { group: 'other', count: 2 });
   });

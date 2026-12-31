@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import { LiveAnnouncements } from '../components/Announcements.jsx';
 import Dialog from '../components/Dialog.jsx';
 import Icon from '../components/Icon.jsx';
 import { useDocumentTitle } from '../components/Layout.jsx';
@@ -98,6 +99,7 @@ export default function Events() {
 
   return (
     <>
+      <LiveAnnouncements page="/events" />
       <PageHeader
         title="Events"
         subtitle="Everything on at the fest."

@@ -33,6 +33,7 @@ describe('side panel', () => {
         'Money',
         'Event statistics',
         'Audit log',
+        'Announcements',
         'Events',
         'Profile',
       ],
