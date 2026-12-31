@@ -2,7 +2,71 @@
 
 Each prompt given to the AI coding assistant during development, with a one-line summary of the work it did. Oldest first.
 
-## 2026-12-27
+## 2026-12-25
+
+**Prompt:** (with the hackathon brief attached) Scaffold /server (Express) and /client (Vite React), plus a Docker Compose Postgres. Write one schema.sql covering users, roles, wallets, an append-only ledger, coupons, rooms, bookings, guests, passes, check-ins and an audit log. Add JWT login and role-checking middleware for student, club, vendor and admin. Add a seed script with one user per role. Commit: "foundation: schema, auth, RBAC". Check what is installed, commit after every phase, and keep the assistant's name out of the repo.
+
+**Work:** Checked the installed tools, scaffolded the server, client and Postgres container, and wrote `schema.sql` with the money and room rules inside Postgres: balances move only through ledger entries, every ledger transaction sums to zero, user wallets can't go below zero, and the ledger, check-ins and audit log are append-only. Added JWT login, role and permission checks and a seed with one account per role. Committed and pushed "foundation: schema, auth, RBAC"; `server/.env` was not committed.
+
+**Prompt:** Add a mock top-up endpoint that writes to the ledger and updates the balance in one transaction, with a required idempotency key (unique constraint).
+
+**Work:** `POST /api/wallet/topup`: the ledger transaction, both legs, the balance change and an audit row in one database transaction, with the `Idempotency-Key` header required by the API and unique per user in the database, so a retried top-up replays instead of adding money twice. Checked by forcing a failure halfway: nothing was left behind and the same key worked next time.
+
+**Prompt:** Add endpoints to generate a signed, expiring, single-use QR payload, and for a vendor to verify and redeem it. The redeem step must mark the nonce used atomically.
+
+**Work:** A payer creates a signed QR for an amount or a coupon, a vendor verifies it (nothing used up) and redeems it; redeeming checks the QR is unused and marks it used in one statement, in the same transaction that moves the money, and a stall's repeat after a dropped response gets the first result back. (Stall payments were later taken out of the app; see "Stall payments out" below.)
+
+**Prompt:** Write a script that fires 20 parallel redeems of the same QR and 20 parallel debits on a low balance. Assert exactly one succeeds in the first case and the balance never goes negative in the second.
+
+**Work:** Added `npm run test:race`, which starts the API in its own process and sends real HTTP requests: one QR redeemed 20 times at once succeeds exactly once, and 20 payments against a low balance never take it below zero, checked on every ledger entry. It failed when each rule was broken on purpose.
+
+**Prompt:** Remove the atomic check and show me the test failing. Seeing the failure is how you'll understand it well enough for the pitch.
+
+**Work:** Swapped the one-statement claim for "read, check, then mark": with the database trigger still on, the 19 losing scans got past the code's check and only the trigger stopped them; with the trigger off too, one QR was paid up to 7 times. Everything was put back and the race test passed again; nothing was committed.
+
+**Prompt:** Yes, run it live in my terminal.
+
+**Work:** Ran the same failure in a terminal tab the user could scroll through (the code change, both failing runs and the ledger rows), then restored the code and reset the database.
+
+**Prompt:** Add a rooms table and a bookings API: request with purpose, time slot, headcount and requirements, then approve or reject by admin. Enforce no overlap with a Postgres exclusion constraint on approved bookings using btree_gist.
+
+**Work:** Rooms and booking requests through the API, with admin approval and rejection. The `booking_no_overlap` exclusion constraint (room equal, time ranges overlapping, approved only) was already in the schema; added cancellation, a trigger that moves a booking's status forward only and lets only admins decide, and demo rooms.
+
+**Prompt:** Write a test that approves two overlapping requests at the same moment and confirms one fails.
+
+**Work:** `npm run test:overlap`: two admins approve overlapping requests at once over 10 rounds, then the same on two database connections to make the overlap certain. Found and fixed a real bug on the way: two approvals at once could each wait for the other until Postgres aborted one with a deadlock, so that admin got a `500` instead of a clean `409` (nobody was double-booked). Approvals for one room now take turns on the room's row.
+
+## 2026-12-26
+
+**Prompt:** Give me the commands I need to push this to GitHub.
+
+**Work:** Nothing was waiting to push; listed the commands for later (status, add, the name check, commit, push).
+
+**Prompt:** Open psql and insert two overlapping bookings by hand to see the constraint reject the second. Learn what tstzrange and && mean, since judges are likely to ask. Give me the commands according to the file names in the project.
+
+**Work:** Wrote the psql steps (ranges and `&&`, a hand-written insert, two overlapping approvals) and ran them in a transaction that was rolled back. Found that a booking typed straight into psql could start out approved, skipping the admin, and offered to fix it.
+
+**Prompt:** Yes, fix it.
+
+**Work:** The bookings trigger now also checks new rows: a booking must start as a plain pending request, so the only way to an approved one is an admin approving it. Committed as "bookings: new bookings must start as pending".
+
+**Prompt:** Run it live in my terminal.
+
+**Work:** Ran the psql walkthrough in a terminal tab, one script per step with each query and its result.
+
+**Prompt:** Save them in a separate page.
+
+**Work:** `docs/psql-booking-demo.md`: starting psql, the three steps with their expected output, cleaning up, what `tstzrange`, `[)`, `&&`, `EXCLUDE` and `btree_gist` mean, and the questions it answers.
+
+**Prompt:** Insert into the model the room ids as values from F101 to F109 and F201 to F208, G101 to G109, G201 to G209, I111 to I114, I210 to I213, J114 to J115, J119-J211, J214, J217, J218, J219, J220, auditorium, auditorium foyer, OAT, music room, art room, ELAS room, photog room, dramatics room, dance room, library lawns stage, OAT stage.
+
+**Work:** The seed now creates the 65 campus rooms in place of the six made-up ones: classrooms of 60, the auditorium (800), its foyer (200), OAT (1,500), two open-air stages (500) and six club rooms (40), with placeholder capacities by kind. "J119-J211" was read as J119 to J121 and J211.
+
+**Prompt:** (pasted) Add these working rules to the project rules file: the role (a senior full-stack engineer and tech lead on a solo PERN hackathon project, optimising for correctness under concurrency, debuggability and clarity, with every design choice explainable to judges) and a working agreement (explore, then post a short plan and wait for approval; small steps with tests and lint after each; don't touch unrelated files; and so on).
+
+**Work:** Created the rules file with exactly that text. It stays out of the repository through a local git setting, so it is never committed. Every later prompt worked under it.
+
+## 2026-12-27 to 2026-12-31
 
 **Prompt:** Plan migrations
 
@@ -162,4 +226,24 @@ if student passes are off then the footfall is the number of students whove regi
 **Prompt:** Make the draft for the next pages. Then: read the edits and start building (no Arena, no reminders; admins have the waiting counts on Home, so no notifications for them; the Users and Event statistics pages are enough, so no separate Stalls page for admins and no Clubs and departments page)
 
 **Work:** Notifications (page 25, the only page left from that draft). Migration `0011_notifications.sql` adds `notifications` (for whom, the kind, the values its words are made from, a link, when read); a trigger allows only marking read, once, and refuses deletes. A new `modules/notifications` has `notify()`, which the changes call inside their own transaction and which keeps only students, guests and clubs, and `GET /api/notifications` (newest first, 30 at a time, unread on request), `GET /api/notifications/count` (unread and this week) and `POST /api/notifications/read` (some or all, the caller's own only), behind a new `notification:read` permission. Four changes now tell people: an event request decided (the host, with the note), a room booking decided (the club that asked), a slot moved to another room or time (everyone registered for it), and a registration that takes a slot to 95% full (the host, once: the registration reads the count it made under the slot's row lock). In the client, a bell beside the dark-mode switch shows the unread count, asked for once a minute, and opens the latest 8 with Mark all as read and See all; the `/notifications` page has unread and this week, All and Unread chips, one line per notification in fest time with Show more, and what this account gets. Lint caught a missing parameter in the insert before any test ran. Server tests 266/266 (13 new), client 267/267 (22 new; two older tests now also expect the bell's count call), with 13 server and 20 client deliberate breaks each caught.
+
+**Prompt:** Push it
+
+**Work:** Pushed the Notifications commit to origin main as a fast-forward.
+
+**Prompt:** Are there any more webpages to be done?
+
+**Work:** Checked the first plan against what is built: every page is built or was dropped in the edits. Two ideas from the very first sketch never became pages, a search box in the top bar and a Settings item in the side panel.
+
+**Prompt:** I want to implement this also (the Settings item). Then: okay, don't add the Settings button if change password and sign out everywhere are already in Profile, and skip the layout for phones at this stage
+
+**Work:** Nothing built: Profile already has Change password, Log out and Sign out everywhere.
+
+**Prompt:** Run db:reset to clear the test data
+
+**Work:** Reset the development database: every migration re-applied and only the demo seed left (10 accounts, 5 events, 4 bookings, 65 rooms, down from thousands of rows left by test runs from before the tests had a database of their own).
+
+**Prompt:** Update the README for submission (AI use described without naming the tool or linking chats; prompts from 25 and 26 December recovered from the saved sessions)
+
+**Work:** The README now opens with what the submission includes and where, the brief's baseline item by item with how Kaleido covers it, what goes beyond it, the tests, and how AI was used; the demo flows moved up beside the quick start. New `docs/SECURITY.md`, the one-page security and failure note. The prompts from 25 and 26 December were added to this log from the saved sessions, and the later entries are dated 27 to 31 December.
 

@@ -604,4 +604,3 @@ Page tests use Vitest and Testing Library in jsdom. `fetch` is replaced by a sma
 - **Camera on real phones:** the QR reader is tested by decoding a drawn QR, not yet with a phone camera at a real gate or at the DoSM desk.
 - **Typed desk codes last longer than the QR:** a code read out over the phone works for up to two minutes, where a photo of the QR stops after 30 seconds. The buyer still had to pay for the order first, so the most it allows is collecting your own coupon without standing at the desk.
 - **Admins and new events:** admins can manage any event, but the New event page is only for clubs, so an admin can't create an event for a club from the web app.
-- **No lint setup:** ESLint and Prettier aren't configured yet.

@@ -4,7 +4,48 @@ One platform to run a campus fest. Rooms and auditoriums, wallets and coupons, e
 
 Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Node.js**.
 
-## Status
+## Submission
+
+Kaleido is an entry for the DADU Hackathon, 2nd semester 2026-27: *One Platform to Run a Campus Fest*.
+
+| Deliverable | Where to find it |
+| --- | --- |
+| Working prototype | [Quick start](#quick-start) runs it locally; the [demo walkthrough](#demo-walkthrough) goes through the core flows with the seeded accounts |
+| Source repo | This README: setup, [demo accounts](#demo-accounts) and seed data, [scripts](#scripts) and [tests](#tests) |
+| Architecture doc | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the system diagram, the database schema as an ER diagram, how each flow works, and every design decision with its reason |
+| Security and failure note | [docs/SECURITY.md](docs/SECURITY.md): fraud, concurrency, crowd-peak load and network drops |
+| AI use | [How AI was used](#how-ai-was-used); every prompt, oldest first, is in [AI_LOG.md](AI_LOG.md) |
+
+### The baseline, item by item
+
+| Requirement | How Kaleido covers it | Where to see it |
+| --- | --- | --- |
+| At least four roles, each with its own permissions | Six: student, visitor (guest), club (clubs and departments), vendor, admin, and the coupon desk run by DoSM, the Department of Sponsorship and Marketing. The server checks a permission on every request | [Roles and permissions](#roles-and-permissions) |
+| Room availability and a request, approve or reject flow | A club picks one of its approved events, a time and a headcount, sees which rooms are free then and sends a request; an admin approves it or turns it down with a note. Admins also see a day's timetable of every room | Request a room, Bookings, Rooms |
+| No double bookings | A PostgreSQL exclusion constraint refuses two approved bookings of one room at overlapping times, even when two admins approve at the same instant | [Overlap test](#overlap-test), [psql walkthrough](docs/psql-booking-demo.md) |
+| Booking details | Purpose, time slot, expected headcount, requirements and notes on every request | Request a room, Bookings |
+| Buy coupons or top up a balance | A mock top-up (no real gateway, no real money) into a wallet, and coupons ordered from the wallet | Wallet, Coupons |
+| Redeem with a QR that is checked for authenticity | A coupon is collected at the DoSM desk by scanning the desk's signed QR, which is renewed every 20 seconds; event passes are signed QRs checked at the gate. Stalls take the paper coupon DoSM hands over, or UPI ([why](#paying-at-stalls)) | Coupons, Coupon desk, Gate check-in |
+| Transaction history and balance | The balance, spending by kind, and the full history with filters and search | Wallet |
+| Protection against double spend and forged coupons | A double-entry ledger with no-overdraft and idempotency rules in the database, HMAC-signed QRs that expire, and exactly one coupon per order however many scans arrive | [Security note](docs/SECURITY.md#fraud), [race test](#race-test) |
+| Guest registration and invitations | Admins add guest accounts with a first password that is handed over and must be changed at first sign-in; guests then register for events like students. Performers are not a separate kind of account | Users, Events |
+| Digital passes with QR codes | A signed pass QR with a typed backup code, shown full screen; issuing a new QR makes the old one stop working | My passes |
+| Check-in at the venue | Camera or typed code at the gate, with a large green or red answer; a pass checks in once per event per day | Gate check-in |
+| Schedule and logistics | A day-by-day timeline of everything registered for, event pages with rooms and times, the campus maps, the stalls with their hours and prices, announcements and notifications | My schedule, Campus map, Stalls |
+| A live admin overview of bookings, sales, footfall and pending approvals | Home: slots live now, check-ins today and by hour, requests and bookings waiting and for how long, today's events with seats and check-ins, and money today, refreshed every minute. Money, Event statistics and the Audit log go deeper | Home, Money, Event statistics |
+
+### Beyond the baseline
+
+- **Every event is approved first.** A club asks to host an event; only once an admin approves it can the club book rooms and add slots. Paid events take the fee from the wallet in the same transaction as the seat.
+- **Seats are never oversold.** A slot holds at most its room's capacity, enforced in the database, and organisers are warned at 95% full so they can move to a bigger room.
+- **Notifications** tell attendees when their slot moves and tell clubs how their requests were decided and when a slot is nearly full.
+- **An audit log** of every action, which nobody can edit or delete, and an admin view of it.
+- **Announcements** for everyone or one group, shown on the page each person lands on.
+- **Event statistics** for clubs and admins: registrations by day, show-up rate, busiest hours, with accessible charts and a table view.
+- **Privacy by default:** the DoSM desk sees an attendee's first name, organisers a first name and student ID; IP addresses are kept out of the admin view.
+- **Light and dark mode**, and a bottom tab bar on phones.
+
+## What was built, phase by phase
 
 | Phase | What it covers | State |
 | --- | --- | --- |
@@ -77,6 +118,48 @@ The seed also creates the 65 campus rooms that can be booked:
 
 The capacities are placeholders by type until the real numbers are known. An admin can correct any room with `PATCH /api/rooms/:id`.
 
+## Demo walkthrough
+
+Each flow uses the demo accounts above; the sign-in page has a button for each. A second browser or a private window lets two accounts be signed in side by side.
+
+### The event flow
+
+After `npm run seed`, three approved demo events are listed. Open Mic Evening starts within the hour, and check-in opens 3 hours before a slot, so its gate is open straight away.
+
+1. Sign in as the student, open Open Mic Evening and register. On My schedule, Up next has an Open pass button that shows the pass QR and its code.
+2. In another browser (or a private window), sign in as the admin and open **Gate check-in**. Type the student's code. The card turns green: "Admitted", and Checked in today goes up by one.
+3. Type the same code again. The card turns red and says when the pass was already used.
+4. Under "Look up a pass", find the code and issue a new QR. The old code now gives "No such pass", and the student's schedule shows the new one.
+5. Sign in as the club, open **My events** and pick Open Mic Evening to see the check-in beside its slots; **Hour by hour** opens the full footfall tables.
+6. Open **Registrations and passes**: the student is listed by first name and student ID, their pass Used, and Latest shows the registration and the check-in. **Download list** saves the same rows as a CSV.
+7. Open **Event statistics**: the registration is on today's point of Open Mic Evening's line and in By event, and the check-in is in Busiest hours. Show-up counts a slot once it has started.
+
+The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
+
+### The approval flow
+
+The seed also adds two requests from the club: Robotics Showcase waits for approval, and Midnight Bonfire Jam was turned down with a note.
+
+1. Sign in as the club and open **Event requests**. Give it a name, a type, a fee and a preferred day, and send it. It joins Your requests as Waiting for approval, and the Pending count goes up.
+2. Sign in as the admin and open **Manage events**. The request is under Waiting for approval. Open it and press **Approve event**, or type a note and press **Turn it down**.
+3. Back as the club, the bell in the top bar shows 1 unread: "Approved: …" (or "Not approved: …" with the note). Following it opens the request. On **Event requests** it now says Approved: **Book a room** opens the room request for it, starting from the preferred time. Once the admin approves the room under **Bookings**, the bell says so too; pick the event on **My events** and add its slots.
+
+### The coupon flow
+
+1. Sign in as the student (top up on **Wallet** if the balance is low), open **Coupons** and order the Snack coupon. It shows under "Waiting at the DoSM desk".
+2. On another screen, sign in as DoSM. **Coupon desk** shows the desk QR.
+3. On the student's phone, press **Collect** and point the camera at the desk QR, or type the code shown under it. The coupon moves to Collected coupons, and the desk lists the handover with the student's first name.
+4. DoSM hands over the paper coupon, and the student pays a stall with it. The app follows a coupon no further than the desk (see [Paying at stalls](#paying-at-stalls)).
+
+The camera needs a secure page, as above. If it is refused or broken, the dialog says so and points to the typed code, which works the same way.
+
+### The stall profile
+
+1. Sign in as the vendor. **Stall profile** shows Chai Corner Stall in the food court with five items and its hours for each fest day.
+2. Switch Bun maska off, change a price with **Edit**, or add an item at the bottom. Items listed updates at the top.
+3. Mark one fest day Closed and **Save hours**; set a closing time before the opening time to stay open past midnight.
+4. Sign in as the student and open **Stalls**: the four demo stalls with today's hours and prices. An item switched off on the vendor's page is not listed.
+
 ## Scripts
 
 Run from the repository root.
@@ -87,7 +170,7 @@ Run from the repository root.
 | `npm run db:up` / `db:down` | Start / stop the Postgres container |
 | `npm run db:migrate` | Apply any migrations not yet applied (see "Changing the database") |
 | `npm run db:reset` | Drop everything, re-apply every migration, re-seed (dev only) |
-| `npm run seed` | Create or reset the demo accounts and rooms, add three demo events dated from today and four demo stalls with price lists (safe to re-run; events, items and hours that already exist are left alone) |
+| `npm run seed` | Create or reset the demo accounts and rooms, add five demo events dated from today (three approved, one waiting for approval, one turned down) and four demo stalls with price lists (safe to re-run; events, items and hours that already exist are left alone) |
 | `npm test` | Run the server tests, then the client tests |
 | `npm run test:server` | Every server test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another, against a real Postgres database of their own, `kaleido_test`, rebuilt from the migrations first. For one file: `npm test -w server -- src/modules/announcements/announcements.test.js` |
 | `npm run test:client` | The page tests (Vitest and Testing Library, with `fetch` replaced by a fake API in `client/src/test/fake-api.jsx`) |
@@ -97,12 +180,32 @@ Run from the repository root.
 | `npm run format` | Rewrite `server/` in the Prettier style |
 | `npm run build` | Production build of the client into `client/dist` |
 
+## Tests
+
+At submission: 266 server tests (`node:test`, against a real PostgreSQL database of their own) and 267 client tests (Vitest and Testing Library), plus the [race test](#race-test) and the [overlap test](#overlap-test) for concurrency. Lint (ESLint and Prettier) covers the server.
+
+The tests were checked against deliberately broken code: a rule was removed or changed on purpose, the tests were run to see them fail, and the code was put back. The race and overlap sections below give examples, and most entries in [AI_LOG.md](AI_LOG.md) name the breaks made for that piece of work.
+
+## How AI was used
+
+An AI coding assistant was used throughout the build, working in this repository under a written set of working rules: explore the code and post a plan before writing any, work in small steps, run the tests and lint after each one, and touch nothing outside the task.
+
+Each piece of work went the same way:
+1. **The author set the task.** For new pages, the assistant first drafted what each page should show; the author edited the draft and answered its open questions.
+2. **The assistant planned it,** and the author approved or changed the plan.
+3. **The assistant built it in small steps.** It wrote tests, broke the code on purpose to prove the tests catch the fault, updated the docs and, once there were pages, checked the result in a browser.
+4. **The author decided what shipped.** Commits and pushes followed the author's instructions, each commit named after its task.
+
+The requirements and every product decision came from the author; the log records them. [AI_LOG.md](AI_LOG.md) lists every prompt, oldest first, with what was done in answer to it.
+
 ## Project layout
 
 ```
 docker-compose.yml        Postgres 17 for local development
 docs/ARCHITECTURE.md      Diagrams (system, data, flows) and the reasons behind each design choice
 docs/psql-booking-demo.md Walkthrough: watch the overlap rule work by hand in psql
+docs/SECURITY.md          Security and failure note: fraud, concurrency, load, network drops
+AI_LOG.md                 Every prompt given to the AI assistant, with what was done
 server/
   db/migrations/          Numbered SQL migrations: tables, constraints, triggers
   scripts/seed.js         Demo users (one per role, plus three more stalls), the campus rooms and the demo stalls
@@ -229,45 +332,7 @@ The top bar shows today's date on the campus clock, a bell for notifications (st
 
 Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
 
-### Try the event flow
-
-After `npm run seed`, three approved demo events are listed. Open Mic Evening starts within the hour, and check-in opens 3 hours before a slot, so its gate is open straight away.
-
-1. Sign in as the student, open Open Mic Evening and register. On My schedule, Up next has an Open pass button that shows the pass QR and its code.
-2. In another browser (or a private window), sign in as the admin and open **Gate check-in**. Type the student's code. The card turns green: "Admitted", and Checked in today goes up by one.
-3. Type the same code again. The card turns red and says when the pass was already used.
-4. Under "Look up a pass", find the code and issue a new QR. The old code now gives "No such pass", and the student's schedule shows the new one.
-5. Sign in as the club, open **My events** and pick Open Mic Evening to see the check-in beside its slots; **Hour by hour** opens the full footfall tables.
-6. Open **Registrations and passes**: the student is listed by first name and student ID, their pass Used, and Latest shows the registration and the check-in. **Download list** saves the same rows as a CSV.
-7. Open **Event statistics**: the registration is on today's point of Open Mic Evening's line and in By event, and the check-in is in Busiest hours. Show-up counts a slot once it has started.
-
-The camera needs a secure page: `localhost` in development, or HTTPS when deployed. Without it the gate screen says so, and typed codes still work.
-
-### Try the approval flow
-
-The seed also adds two requests from the club: Robotics Showcase waits for approval, and Midnight Bonfire Jam was turned down with a note.
-
-1. Sign in as the club and open **Event requests**. Give it a name, a type, a fee and a preferred day, and send it. It joins Your requests as Waiting for approval, and the Pending count goes up.
-2. Sign in as the admin and open **Manage events**. The request is under Waiting for approval. Open it and press **Approve event**, or type a note and press **Turn it down**.
-3. Back as the club, on **Event requests** the request now says Approved: **Book a room** opens the room request for it, starting from the preferred time. Once the admin approves the room under **Bookings**, pick the event on **My events** and add its slots.
-
-### Try the coupon flow
-
-1. Sign in as the student (top up on **Wallet** if the balance is low), open **Coupons** and order the Snack coupon. It shows under "Waiting at the DoSM desk".
-2. On another screen, sign in as DoSM. **Coupon desk** shows the desk QR.
-3. On the student's phone, press **Collect** and point the camera at the desk QR, or type the code shown under it. The coupon moves to Collected coupons, and the desk lists the handover with the student's first name.
-4. DoSM hands over the paper coupon, and the student pays a stall with it. The app follows a coupon no further than the desk (see [Paying at stalls](#paying-at-stalls)).
-
-The camera needs a secure page, as above. If it is refused or broken, the dialog says so and points to the typed code, which works the same way.
-
-### Try the stall profile
-
-1. Sign in as the vendor. **Stall profile** shows Chai Corner Stall in the food court with five items and its hours for each fest day.
-2. Switch Bun maska off, change a price with **Edit**, or add an item at the bottom. Items listed updates at the top.
-3. Mark one fest day Closed and **Save hours**; set a closing time before the opening time to stay open past midnight.
-4. Sign in as the student and open **Stalls**: the four demo stalls with today's hours and prices. An item switched off on the vendor's page is not listed.
-
-## API (so far)
+## API
 
 All responses are JSON. Errors look like `{ "error": { "code": "...", "message": "...", "requestId": "..." } }`, with `details` added for invalid input. Every response carries an `X-Request-Id` header with the same id (see "Request ids, logs and shutdown").
 
