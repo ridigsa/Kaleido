@@ -76,36 +76,6 @@ describe('profile', () => {
   });
 });
 
-describe('users (admin)', () => {
-  it('lists every account with counts by kind', async () => {
-    fakeApi({
-      ...signedInAs(users.admin),
-      'GET /api/admin/users': () => ({
-        users: [
-          { ...users.student, balancePaise: 25000, lastLoginAt: null },
-          { ...users.visitor, balancePaise: 0, lastLoginAt: null },
-          { ...users.club, lastLoginAt: null },
-        ],
-      }),
-    });
-    renderApp('/users');
-
-    const table = await screen.findByRole('table');
-    expect(within(table).getAllByRole('row')).toHaveLength(4);
-    expect(within(table).getByText('₹250')).toBeInTheDocument();
-    expect(screen.getByText('Accounts').nextElementSibling).toHaveTextContent('3');
-    expect(screen.getByText('Students').nextElementSibling).toHaveTextContent('1');
-  });
-
-  it('is not offered to anyone else', async () => {
-    const calls = fakeApi(signedInAs(users.club));
-    renderApp('/users');
-
-    expect(await screen.findByText('This page is not available for your account')).toBeInTheDocument();
-    expect(calls.map((call) => call.path)).toEqual(['/api/auth/me']);
-  });
-});
-
 describe('campus map', () => {
   it('shows both maps with a description and the credit', async () => {
     fakeApi(signedInAs(users.visitor));

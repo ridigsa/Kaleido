@@ -7,16 +7,62 @@ const TODAY = `(now() AT TIME ZONE '${FEST_TIME_ZONE}')::date`;
 const TODAY_STARTS = `(${TODAY}::timestamp AT TIME ZONE '${FEST_TIME_ZONE}')`;
 const TODAY_ENDS = `((${TODAY} + 1)::timestamp AT TIME ZONE '${FEST_TIME_ZONE}')`;
 
+const ACCOUNT_COLUMNS = `u.id, u.email, u.full_name, u.role, u.org_name, u.org_type, u.student_id, u.is_active,
+  u.last_login_at, u.created_at, w.balance_paise`;
+
 /** Every account, oldest first, with its wallet balance. */
 export async function listUsers(db) {
   const { rows } = await db.query(
-    `SELECT u.id, u.email, u.full_name, u.role, u.org_name, u.is_active,
-            u.last_login_at, u.created_at, w.balance_paise
+    `SELECT ${ACCOUNT_COLUMNS}
        FROM users u
        LEFT JOIN wallets w ON w.owner_id = u.id
-      ORDER BY u.created_at`,
+      ORDER BY u.created_at, u.id`,
   );
   return rows;
+}
+
+/** One account as the list shows it, or undefined. */
+export async function findAccount(db, id) {
+  const { rows } = await db.query(
+    `SELECT ${ACCOUNT_COLUMNS} FROM users u LEFT JOIN wallets w ON w.owner_id = u.id WHERE u.id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
+/**
+ * Locks every admin account that is on, in id order. Two admins switching
+ * each other off at once both take these locks in the same order, so one
+ * waits for the other instead of deadlocking, and then sees its result.
+ */
+export async function lockActiveAdmins(db) {
+  const { rows } = await db.query(`SELECT id FROM users WHERE role = 'admin' AND is_active ORDER BY id FOR UPDATE`);
+  return rows.map((row) => row.id);
+}
+
+/**
+ * Switches an account on or off. Switching off also ends every session it
+ * has: its tokens carry the old token_version.
+ */
+export async function setActive(db, id, isActive) {
+  await db.query(
+    `UPDATE users
+        SET is_active = $2,
+            token_version = token_version + CASE WHEN $2 THEN 0 ELSE 1 END
+      WHERE id = $1`,
+    [id, isActive],
+  );
+}
+
+/** A new account that must choose its own password at first sign-in. Its wallet comes from a trigger. */
+export async function insertAccount(db, { email, passwordHash, fullName, role, orgName, orgType }) {
+  const { rows } = await db.query(
+    `INSERT INTO users (email, password_hash, full_name, role, org_name, org_type, must_change_password)
+     VALUES ($1, $2, $3, $4, $5, $6, true)
+     RETURNING id`,
+    [email, passwordHash, fullName, role, orgName, orgType],
+  );
+  return rows[0].id;
 }
 
 /**
@@ -110,12 +156,12 @@ const DAY_STARTS = (param) => `(${param}::date::timestamp AT TIME ZONE '${FEST_T
 /**
  * One page of the audit log, newest first: `limit` rows older than `before`
  * (an audit id), narrowed by group, by a person (`pattern`, an ILIKE pattern
- * on the actor's name or email, or the email a failed sign-in tried) and by
- * campus day. Each row names what it was about where that can be looked up:
+ * on the actor's name or email, or the email a failed sign-in tried; or
+ * `actorId`, one account's own actions) and by campus day. Each row names what it was about where that can be looked up:
  * the event, room, account, coupon offer or stall. IP addresses and browsers
  * are left out.
  */
-export async function auditPage(db, { group, pattern, day, before, limit }) {
+export async function auditPage(db, { group, pattern, day, before, limit, actorId }) {
   const { rows } = await db.query(
     `SELECT a.id, a.created_at, a.action, a.group, a.actor_id, a.actor_role, a.details,
             u.full_name AS actor_name, u.email AS actor_email, u.org_type AS actor_org_type,
@@ -130,6 +176,7 @@ export async function auditPage(db, { group, pattern, day, before, limit }) {
             AND ($3::date IS NULL
                  OR (l.created_at >= ${DAY_STARTS('$3')} AND l.created_at < ${DAY_STARTS('$3')} + interval '1 day'))
             AND ($4::bigint IS NULL OR l.id < $4)
+            AND ($6::uuid IS NULL OR l.actor_id = $6)
           ORDER BY l.id DESC
           LIMIT $5
        ) a
@@ -155,7 +202,7 @@ export async function auditPage(db, { group, pattern, day, before, limit }) {
                 END AS room
        ) subject ON true
       ORDER BY a.id DESC`,
-    [group ?? null, pattern ?? null, day ?? null, before ?? null, limit],
+    [group ?? null, pattern ?? null, day ?? null, before ?? null, limit, actorId ?? null],
   );
   return rows;
 }

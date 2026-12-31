@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { fakeApi, renderApp, signedInAs, users } from '../test/fake-api.jsx';
-import { describeAction } from './AuditLog.jsx';
+import { describeAction } from '../audit.js';
 
 const at = (time) => new Date(`2026-12-31T${time}:00+05:30`).toISOString();
 const admin = { id: 'u-admin', name: 'Asha Admin', email: 'asha@kaleido.test', role: 'admin', orgType: null };
@@ -250,5 +250,8 @@ describe('describeAction', () => {
       'Took Masala dosa off their menu',
     );
     expect(describeAction({ action: 'qr.create', details: {} })).toBe('qr.create');
+    expect(describeAction({ action: 'user.switch_off', subject: 'Asha Guest', details: {} })).toBe(
+      'Switched off the account of Asha Guest',
+    );
   });
 });

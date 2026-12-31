@@ -15,7 +15,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
 | 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
 | 7. Event pages | Event list and page, my schedule with pass QR, room bookings, organiser forms, footfall, gate screen | Done |
-| 8. Wallet and admin pages | Top-up screen; admin Home, Rooms, Users, Money, statistics for every club, Audit log, Announcements | In progress: wallet page, admin Home, Rooms and Audit log done |
+| 8. Wallet and admin pages | Top-up screen; admin Home, Rooms, Users, Money, statistics for every club, Audit log, Announcements | In progress: wallet page, admin Home, Rooms, Audit log and Users done |
 
 ## Quick start
 
@@ -210,7 +210,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
 | Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (the DoSM desk: first name; the admins at the gate: full name; an event's organisers: first name and student ID); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Audit log | `/audit` | Admins | Actions today, people today and failed sign-ins today. Chips for each kind of action (sign-ins, accounts, money, events, rooms, coupons, stalls), a search by name or email (Enter to search) and a day. Every action newest first, 50 at a time with Show more: when, who (name and role, or the email tried for a failed sign-in), what in plain words and its kind, and Details for everything recorded with it. IP addresses and browsers are not shown. Below, today's actions by kind as bars and the latest failed sign-ins with the email tried and when |
-| Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
+| Users | `/users` | Admins | Accounts on (and how many switched off), students and guests. Chips for each role (students, guests, clubs, departments with DoSM among them, vendors, admins), Show switched off, and a search by name, email or student ID; all in the browser, 100 accounts drawn at a time. Every account with its role, student ID, wallet, last sign-in and whether it is on; Switch off signs it out everywhere until it is switched back on, and your own account can't be switched off. Add an account: a guest, club, department or vendor, with a first password shown once that they change at their first sign-in (students come from the list loaded before the fest). Choose a name to see the account: role, organisation, student ID, joined, last sign-in, balance and its last ten actions from the audit log. Beside it, accounts on and switched off by role |
 
 Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
 
@@ -265,10 +265,12 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/auth/me` | signed in | Current user (including `mustChangePassword`, a student's `studentId` and a club's `facultyAdviser`) and their permissions. There is no endpoint to change these details |
 | `POST` | `/api/auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ token, user, permissions }`. Signs out every other device |
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
-| `GET` | `/api/admin/audit` | admin | The audit log, newest first, 50 at a time: `group` (signin, accounts, money, events, rooms, coupons, stalls), `q` (a name or email, matched anywhere and taken literally), `day` (YYYY-MM-DD on the campus clock) and `before` (the `nextCursor` of the page before). Each entry has who did it, what it was about (`subject`, and `room` for bookings) and its details; no IP address or browser |
+| `GET` | `/api/admin/audit` | admin | The audit log, newest first, 50 at a time: `group` (signin, accounts, money, events, rooms, coupons, stalls), `q` (a name or email, matched anywhere and taken literally), `actor` (one account's own actions), `day` (YYYY-MM-DD on the campus clock), `before` (the `nextCursor` of the page before) and `limit` (up to 50). Each entry has who did it, what it was about (`subject`, and `room` for bookings) and its details; no IP address or browser |
 | `GET` | `/api/admin/audit/today` | admin | Today's actions, people and failed sign-ins, actions by group (every group, 0 where quiet) and the 10 latest failed sign-ins with the email tried |
 | `GET` | `/api/admin/home` | admin | Today on the campus clock: `liveNow`, `checkedInToday`, every slot starting today with its event, host, room, seats, registered, passes and check-ins and whether it is `live`; `checkInsByHour` from the first check-in to the current hour; event requests and bookings `waiting`, with the oldest of each; and `moneyToday` (top-ups, event fees, coupons sold) |
-| `GET` | `/api/admin/users` | admin | All users with wallet balances |
+| `GET` | `/api/admin/users` | admin | Every account with its student ID, club or department, whether it is on and its wallet balance |
+| `POST` | `/api/admin/users` | admin | Add an account: `kind` (guest, club, department, vendor), `fullName`, `email`, and `orgName` for all but guests. Returns the account and its `firstPassword`, the only time it is sent; the owner must change it at their first sign-in. `409 email_taken` if the email has an account |
+| `PATCH` | `/api/admin/users/:id` | admin | Switch an account off or back on with `isActive`. Switching off ends every session it has. `409 own_account` for your own account and `409 last_admin` for the last admin that is on |
 | `GET` | `/api/wallet` | student, visitor | Own balance, spending by category (`events`, `coupons`) and number of top-ups |
 | `GET` | `/api/wallet/transactions` | student, visitor | Own history, newest first: `?filter=all\|topups\|events\|coupons&q=&before=&limit=`. Each line is signed (+ in, − out) and names what it paid for: the event or the coupon |
 | `POST` | `/api/wallet/topup` | student, visitor | Load money from the mock gateway (see below) |

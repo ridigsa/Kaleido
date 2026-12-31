@@ -168,6 +168,31 @@ describe('the audit log', () => {
     assert.equal(second.body.nextCursor, null);
   });
 
+  test("narrows to one account's own actions, as many as asked for", async () => {
+    const someone = await createUser('admin', 'Audit Actor');
+    const sameName = await createUser('admin', 'Audit Actor');
+    for (const capacity of [42, 43, 44]) {
+      const roomId = await createRoom('Audit Actor Room');
+      await api(`/rooms/${roomId}`, { method: 'PATCH', token: someone.token, body: { capacity } });
+    }
+    const roomId = await createRoom('Audit Actor Room');
+    await api(`/rooms/${roomId}`, { method: 'PATCH', token: sameName.token, body: { capacity: 45 } });
+
+    const res = await log(`?actor=${someone.id}&limit=2`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      res.body.entries.map((entry) => [entry.actor.id, entry.details.capacity]),
+      [
+        [someone.id, 44],
+        [someone.id, 43],
+      ],
+    );
+    assert.equal(res.body.nextCursor, res.body.entries[1].id);
+    assert.equal((await log(`?actor=${someone.id}`)).body.entries.length, 3);
+    assert.equal((await log('?actor=someone')).status, 400);
+    assert.equal((await log('?limit=51')).status, 400);
+  });
+
   test('takes the search literally, so % and _ match only themselves', async () => {
     const res = await log(`?q=${encodeURIComponent('%_%')}`);
     assert.equal(res.status, 200);

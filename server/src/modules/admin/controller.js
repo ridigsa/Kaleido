@@ -3,21 +3,36 @@ import { parseOr400 } from '../../lib/errors.js';
 import * as schemas from './schemas.js';
 import * as service from './service.js';
 
+const toAccount = (row) => ({
+  id: row.id,
+  email: row.email,
+  fullName: row.full_name,
+  role: row.role,
+  orgName: row.org_name,
+  orgType: row.org_type,
+  studentId: row.student_id,
+  isActive: row.is_active,
+  lastLoginAt: row.last_login_at,
+  createdAt: row.created_at,
+  balancePaise: row.balance_paise,
+});
+
 export async function listUsers(req, res) {
   const rows = await service.listUsers();
-  res.json({
-    users: rows.map((row) => ({
-      id: row.id,
-      email: row.email,
-      fullName: row.full_name,
-      role: row.role,
-      orgName: row.org_name,
-      isActive: row.is_active,
-      lastLoginAt: row.last_login_at,
-      createdAt: row.created_at,
-      balancePaise: row.balance_paise,
-    })),
-  });
+  res.json({ users: rows.map(toAccount) });
+}
+
+export async function createAccount(req, res) {
+  const body = parseOr400(schemas.newAccount, req.body);
+  const { account, firstPassword } = await service.createAccount(req.user, body, req);
+  // The only time the first password leaves the server.
+  res.status(201).json({ user: toAccount(account), firstPassword });
+}
+
+export async function changeAccount(req, res) {
+  const { id } = parseOr400(schemas.idParam, req.params);
+  const { isActive } = parseOr400(schemas.accountChange, req.body);
+  res.json(toAccount(await service.switchAccount(req.user, id, isActive, req)));
 }
 
 export async function home(req, res) {

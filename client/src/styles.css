@@ -2120,7 +2120,8 @@ th[scope='row'] {
 
 /* Rooms (admins) */
 .room-filters,
-.audit-filters {
+.audit-filters,
+.user-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -2128,7 +2129,8 @@ th[scope='row'] {
   gap: 0.75rem 1.5rem;
   margin-bottom: 20px;
 }
-.room-filters .field {
+.room-filters .field,
+.user-filters .field {
   margin: 0;
   min-width: 16rem;
 }
@@ -2814,4 +2816,114 @@ th[scope='row'] {
 }
 .failed-email {
   overflow-wrap: anywhere;
+}
+
+/* Users */
+.switch-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.switch-field input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--strong);
+}
+.user-table th[scope='row'] .link-button {
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+}
+.user-table .row-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.user-table tr.is-open {
+  background: var(--soft-fill);
+}
+.account-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+.account-form legend {
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+}
+.radio-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--field-border);
+  border-radius: 999px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.radio-chip:has(input:checked) {
+  background: var(--strong);
+  border-color: var(--strong);
+  color: var(--on-strong);
+}
+.radio-chip input {
+  margin: 0;
+  accent-color: var(--on-strong);
+}
+.account-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0 1rem;
+}
+.first-password {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--soft-fill);
+}
+.password-shown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1rem;
+}
+.password-shown code {
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.account-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.6rem 1.25rem;
+  margin: 0 0 1.25rem;
+}
+.account-facts dt {
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+.account-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.detail-heading {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+.recent-actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.recent-actions li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.by-role {
+  width: 100%;
 }
