@@ -32,6 +32,7 @@ const PAGES = {
   bookings: { to: '/bookings', label: 'Bookings', icon: 'clipboard', permission: 'booking:read' },
   gate: { to: '/gate', label: 'Gate check-in', short: 'Gate', icon: 'scan', permission: 'checkin:scan' },
   users: { to: '/users', label: 'Users', icon: 'users', permission: 'user:manage' },
+  stall: { to: '/stall', label: 'Stall profile', short: 'Stall', icon: 'store', permission: 'stall:manage' },
   profile: { to: '/profile', label: 'Profile', icon: 'user' },
 };
 
@@ -41,7 +42,7 @@ const PANELS = {
   visitor: ['events', 'passes', 'coupons', 'transactions', 'map', 'profile'],
   club: ['myEvents', 'eventRequests', 'registrations', 'statistics', 'events', 'profile'], // the gate is run by the fest admins
   // Stalls are paid outside the app, with paper coupons or by UPI.
-  vendor: ['events', 'profile'],
+  vendor: ['stall', 'events', 'profile'],
   admin: ['bookings', 'manageEvents', 'gate', 'users', 'events', 'profile'],
   coupon_desk: ['desk', 'events', 'profile'],
 };

@@ -31,6 +31,9 @@ const CONSTRAINT_ERRORS = {
   registration_fee_paid: [409, 'fee_not_paid', 'The entry fee has to be paid from your wallet to register. Try again'],
   pass_revoked_final: [409, 'pass_revoked', null],
   check_in_pass_active: [409, 'pass_revoked', null],
+  // Stalls (0009)
+  stall_items_name_idx: [409, 'item_exists', 'Your price list already has an item with that name'],
+  stall_owner_is_vendor: [403, 'forbidden', null],
 };
 
 // Postgres SQLSTATE codes mapped to HTTP responses.

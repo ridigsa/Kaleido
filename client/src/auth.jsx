@@ -7,9 +7,7 @@ const signedOut = { status: 'signed-out', user: null, permissions: [] };
 
 export function AuthProvider({ children }) {
   const queryClient = useQueryClient();
-  const [state, setState] = useState(() =>
-    tokenStore.get() ? { ...signedOut, status: 'loading' } : signedOut,
-  );
+  const [state, setState] = useState(() => (tokenStore.get() ? { ...signedOut, status: 'loading' } : signedOut));
 
   // Cached pages belong to the account that loaded them.
   const logout = useCallback(() => {
@@ -19,7 +17,9 @@ export function AuthProvider({ children }) {
   }, [queryClient]);
 
   const requirePasswordChange = useCallback(() => {
-    setState((current) => (current.user ? { ...current, user: { ...current.user, mustChangePassword: true } } : current));
+    setState((current) =>
+      current.user ? { ...current, user: { ...current.user, mustChangePassword: true } } : current,
+    );
   }, []);
 
   useEffect(() => {
@@ -56,11 +56,16 @@ export function AuthProvider({ children }) {
     [signIn],
   );
 
+  // After the account changes on the server (a stall renamed, say), without signing in again.
+  const updateUser = useCallback((changes) => {
+    setState((current) => (current.user ? { ...current, user: { ...current.user, ...changes } } : current));
+  }, []);
+
   const can = useCallback((permission) => state.permissions.includes(permission), [state.permissions]);
 
   const value = useMemo(
-    () => ({ ...state, login, logout, changePassword, can }),
-    [state, login, logout, changePassword, can],
+    () => ({ ...state, login, logout, changePassword, can, updateUser }),
+    [state, login, logout, changePassword, can, updateUser],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

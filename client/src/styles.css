@@ -691,3 +691,37 @@ th[scope='row'] { font-weight: 600; color: var(--text); text-transform: none; le
 @media (max-width: 760px) {
   .offer-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+/* Stall profile */
+.stall-form { display: grid; gap: 0.8rem; }
+.stall-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.8fr); gap: 0.8rem; align-items: start; }
+.stall-form textarea { resize: vertical; }
+.stall-logo { display: flex; gap: 1rem; align-items: start; margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }
+.stall-logo input[type='file'] { padding: 0.4rem; }
+.poster-square { width: 72px; height: 72px; flex: none; }
+.hours-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; }
+.hours-day fieldset { min-width: 0; margin: 0; padding: 0.65rem 0 0.75rem; border: 0; border-bottom: 1px solid var(--border); }
+.hours-day legend { display: flex; align-items: center; gap: 0.5rem; padding: 0; font-weight: 600; }
+.hours-day .hint, .hours-day .field-error { margin-top: 0.35rem; }
+.hours-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0.6rem; align-items: end; margin-top: 0.35rem; }
+.hours-fields .check-field { padding-bottom: 0.65rem; }
+.price-table td { vertical-align: middle; }
+.price-table .row-actions { white-space: nowrap; text-align: right; }
+.price-table .row-actions button + button { margin-left: 0.4rem; }
+.price-table tr.is-open { background: var(--soft-fill); }
+/* An item off the list stays in the table, greyed, with its switch off. */
+.price-table tr.is-unavailable td:first-child, .price-table tr.is-unavailable .num { color: var(--text-2); }
+.item-switch { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--moss); }
+.item-edit { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 0.6rem; align-items: end; }
+.item-form { display: grid; gap: 0.8rem; margin-top: 1.4rem; padding-top: 1.2rem; border-top: 1px solid var(--border); }
+.item-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 0.8rem; align-items: end; }
+.detail-list.single { grid-template-columns: minmax(0, 1fr); }
+.account-actions { margin-top: 1rem; }
+@media (max-width: 760px) {
+  .stall-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .item-fields, .item-edit { grid-template-columns: minmax(0, 1fr); }
+  .item-fields > button { justify-self: start; }
+  /* Edit above Remove, so the table fits a phone without scrolling sideways. */
+  .price-table .row-actions button { display: block; width: 100%; padding-inline: 0.7rem; }
+  .price-table .row-actions button + button { margin: 0.35rem 0 0; }
+}

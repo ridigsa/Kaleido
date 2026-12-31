@@ -12,6 +12,7 @@ import { roomsRouter } from './routes/rooms.js';
 import { bookingsRouter } from './routes/bookings.js';
 import { couponsRouter } from './modules/coupons/routes.js';
 import { checkInsRouter, eventsRouter, passesRouter } from './modules/events/routes.js';
+import { stallRouter, stallsRouter } from './modules/stalls/routes.js';
 import { errorHandler, notFound } from './middleware/error.js';
 import { requestId } from './middleware/request-id.js';
 import { logRequests, rememberMountPath } from './middleware/request-log.js';
@@ -26,6 +27,8 @@ const API_ROUTERS = [
   ['/api/events', eventsRouter],
   ['/api/passes', passesRouter],
   ['/api/check-ins', checkInsRouter],
+  ['/api/stall', stallRouter],
+  ['/api/stalls', stallsRouter],
 ];
 
 /** Builds the API. Tests pass their own `logger` to read what it logs. */

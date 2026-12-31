@@ -53,11 +53,13 @@ Every account uses the password set in `SEED_PASSWORD` in `server/.env` (default
 | Visitor (must change the password at first sign-in) | `visitor@kaleido.test` |
 | Club / organiser (Dramatics Club) | `club@kaleido.test` |
 | Department / organiser (Department of Computer Science) | `department@kaleido.test` |
-| Vendor / stall | `vendor@kaleido.test` |
+| Vendor / stall (Chai Corner Stall) | `vendor@kaleido.test` |
 | Admin | `admin@kaleido.test` |
 | Coupon desk (DoSM, the Department of Sponsorship and Marketing) | `dosm@kaleido.test` |
 
 Visitors are people from outside who paid for fest entry. Another student body registers them and hands out their first password, so the platform has no sign-up page. Each visitor account starts with `must_change_password` on, and the API refuses everything except `/api/auth/me`, `/api/auth/change-password` and `/api/auth/logout-all` until a new password is chosen. Running `npm run seed` again resets the demo visitor to that state.
+
+Three more stalls come with vendor accounts of their own (`momos@kaleido.test`, `merch@kaleido.test`, `games@kaleido.test`), so the list of stalls isn't empty. All four get a placeholder price list, a place and the same hours on each fest day; a stall that already has items or hours keeps them when the seed runs again.
 
 The seed also creates the 65 campus rooms that can be booked:
 
@@ -82,7 +84,7 @@ Run from the repository root.
 | `npm run db:up` / `db:down` | Start / stop the Postgres container |
 | `npm run db:migrate` | Apply any migrations not yet applied (see "Changing the database") |
 | `npm run db:reset` | Drop everything, re-apply every migration, re-seed (dev only) |
-| `npm run seed` | Create or reset the demo accounts and rooms, and add three demo events dated from today (safe to re-run; events that already exist are left alone) |
+| `npm run seed` | Create or reset the demo accounts and rooms, add three demo events dated from today and four demo stalls with price lists (safe to re-run; events, items and hours that already exist are left alone) |
 | `npm test` | Run the server tests, then the client tests |
 | `npm run test:server` | Every server test below, plus the migration, first-login password and events tests (`server/src/modules/events/*.test.js`), one file after another, against the real database |
 | `npm run test:client` | The page tests (Vitest and Testing Library, with `fetch` replaced by a fake API in `client/src/test/fake-api.jsx`) |
@@ -100,7 +102,7 @@ docs/ARCHITECTURE.md      Diagrams (system, data, flows) and the reasons behind 
 docs/psql-booking-demo.md Walkthrough: watch the overlap rule work by hand in psql
 server/
   db/migrations/          Numbered SQL migrations: tables, constraints, triggers
-  scripts/seed.js         Demo users (one per role) and the campus rooms
+  scripts/seed.js         Demo users (one per role, plus three more stalls), the campus rooms and the demo stalls
   scripts/migrate.js      Applies pending migrations; refuses if applied ones changed
   scripts/db-reset.js     Drop, re-apply every migration, re-seed
   test/race.test.js       Concurrency test: parallel collections, debits and approvals
@@ -126,6 +128,7 @@ server/
     lib/shutdown.js       Graceful shutdown: stop accepting, drain, close the pool
     modules/events/       Events, slots, registrations, passes, check-ins, footfall:
                           routes -> controller -> service -> repository, with its tests
+    modules/stalls/       A vendor's stall: details, picture, opening hours, price list
 client/
   vite.config.js          Dev proxy for /api, and the Vitest setup
   src/main.jsx            Mounts the app with the router, query cache and auth
@@ -146,7 +149,7 @@ client/
 
 ## Roles and permissions
 
-Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is. Clubs and departments have no wallet: the students' union funds them outside the app. Stalls have none either: they take paper coupons and UPI. DoSM, the Department of Sponsorship and Marketing, has its own **Coupon desk** role: it is the only body that issues coupons.
+Every route checks the caller's role on the server. The full matrix lives in [`server/src/auth/permissions.js`](server/src/auth/permissions.js). Clubs and departments share the **Club** role, since they do the same things; `users.org_type` (`club` or `department`) records which one an organiser is. Clubs and departments have no wallet: the students' union funds them outside the app. Stalls have none either: they take paper coupons and UPI, and the app keeps only what each stall sells, its prices, where it is and when it is open. DoSM, the Department of Sponsorship and Marketing, has its own **Coupon desk** role: it is the only body that issues coupons.
 
 | Permission | Student | Visitor | Club | Vendor | Admin | DoSM |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: |
@@ -164,18 +167,20 @@ Every route checks the caller's role on the server. The full matrix lives in [`s
 | Edit events and posters; once approved, add slots and see footfall, who registered and event statistics (clubs: their own; admins: all) | | | ✓ | | ✓ | |
 | Look up a pass and issue a new QR (clubs: their own events; admins: all) | | | ✓ | | ✓ | |
 | Check people in at the gate | | | | | ✓ | |
+| Edit their own stall: details, picture, opening hours, price list | | | | ✓ | | |
+| See stall pictures | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Dashboard, users, audit log | | | | | ✓ | |
 
 ## Web app
 
-A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Map, Desk, Requests, Passes, Stats), and Log out moves to the Profile page. Six or seven tabs (a club's, a student's) fit on a 375 px phone with slightly smaller words.
+A side panel on the left lists the pages for the kind of account signed in, in the order set in `client/src/components/Layout.jsx`. The panel also hides any page the role lacks the permission for. The server checks every request again, so the panel is a convenience, not the guard. On phones the panel becomes a tab bar along the bottom, with shorter names for the long ones (Schedule, Map, Desk, Requests, Passes, Stats, Stall), and Log out moves to the Profile page. Six or seven tabs (a club's, a student's) fit on a 375 px phone with slightly smaller words.
 
 | Account | Side panel |
 | --- | --- |
 | Student | Events, My schedule, My passes, Wallet, Coupons, Campus map, Profile |
 | Visitor | Events, My passes, Coupons, Transactions, Campus map, Profile |
 | Club or department | My events, Event requests, Registrations and passes, Event statistics, Events, Profile |
-| Vendor | Events, Profile |
+| Vendor | Stall profile, Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
 | Admin | Bookings, Manage events, Gate check-in, Users, Events, Profile |
 
@@ -198,6 +203,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Wallet (visitors: Transactions) | `/wallet` | Students, visitors | Balance, money spent and number of top-ups. Top up by ₹100, ₹200, ₹500, ₹1,000 or any whole amount from ₹10 to ₹5,000; a retry after a failed attempt reuses its idempotency key, so the money can't be added twice. Spending by category (event fees, coupons) and the full history: filter by top-ups, event fees or coupons, search by event or coupon, signed amounts, older lines on demand |
 | Coupons | `/coupons` | Students, visitors | Orders waiting at the DoSM desk, coupons collected and what they are worth. Waiting orders come first, each with a Collect button that opens the camera to scan the desk screen's QR; any other QR in view is ignored. If the camera won't work, the six-character code under the desk QR can be typed instead. DoSM then hands over a paper coupon, which is what a stall takes; each collected coupon shows its value, when it was collected, its last day and its code. Order from the open offers: a click asks to confirm the price, then pays from the wallet, and a retry reuses its idempotency key. Too little balance links to the wallet. Expired coupons are listed last. No refunds |
 | Coupon desk | `/desk` | DoSM | The desk QR, large, renewed every 20 seconds (each lasts 30) with a countdown, and under it a six-character code to type for a phone whose camera won't work; what was handed over in the last 12 hours with the buyer's first name, refreshed every 5 seconds; each offer with its waiting and collected counts, a button to close or reopen it, and a form for a new one (name, ₹10 to ₹2,000, order-by date and time on the campus clock). Closed and ended offers fold away under their own heading |
+| Stall profile | `/stall` | Vendors | Items listed (and how many are available), today's hours and where the stall is at the top. Stall details: name, kind (Food, Drinks, Merch, Games, Other), area, stall number and a short description, and an optional photo or logo. Opening hours for today and each fest day still to come: open and close times on the campus clock (a close before the open runs past midnight) or Closed; a day left blank stays unset. The price list: each item's name and price with an Available switch, Edit in place, Remove after asking, and a form to add one (₹1 to ₹5,000, whole rupees). An Account card with the owner, email, Change password and Log out. Nothing about payments: stalls are paid outside the app |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
 | Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (the DoSM desk: first name; the admins at the gate: full name; an event's organisers: first name and student ID); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
@@ -234,6 +240,12 @@ The seed also adds two requests from the club: Robotics Showcase waits for appro
 4. DoSM hands over the paper coupon, and the student pays a stall with it. The app follows a coupon no further than the desk (see [Paying at stalls](#paying-at-stalls)).
 
 The camera needs a secure page, as above. If it is refused or broken, the dialog says so and points to the typed code, which works the same way.
+
+### Try the stall profile
+
+1. Sign in as the vendor. **Stall profile** shows Chai Corner Stall in the food court with five items and its hours for each fest day.
+2. Switch Bun maska off, change a price with **Edit**, or add an item at the bottom. Items listed updates at the top.
+3. Mark one fest day Closed and **Save hours**; set a closing time before the opening time to stay open past midnight.
 
 ## API (so far)
 
@@ -292,6 +304,13 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `POST` | `/api/passes/:id/reissue` | host, admin | New QR and code; the old ones stop working |
 | `POST` | `/api/check-ins` | admin | Check in a scanned QR (`{ token }`) |
 | `POST` | `/api/check-ins/by-code` | admin | Check in by typed code (`{ code }`) |
+| `GET` | `/api/stall` | vendor | The vendor's own stall (made the first time it is asked for): `stall` (name, kind, area, stall number, description, `logoUrl`), `today` and `days` (each fest day still to come, up to 14) with their `hours` (`{ closed, opensAt, closesAt }` or null if not set), and `items` in the order added |
+| `PUT` | `/api/stall` | vendor | `{ name, kind, area, stallNumber, description }`; a blank area, number or description is stored as none. The name is the account's organisation name |
+| `PUT` | `/api/stall/hours` | vendor | `{ hours: [{ day, closed, opensAt, closesAt }] }` for fest days only (`400 not_a_fest_day` otherwise, and nothing is saved); times are `HH:MM` |
+| `PUT` | `/api/stall/logo` | vendor | The raw JPEG, PNG or WebP (up to 1 MB) with its `Content-Type`, checked like a poster |
+| `POST` | `/api/stall/items` | vendor | `{ name, pricePaise, available }`: ₹1 to ₹5,000, 60 items at most (`409 price_list_full`), names unique whatever their case or spaces (`409 item_exists`) |
+| `PATCH` / `DELETE` | `/api/stall/items/:id` | vendor | Change any of `name`, `pricePaise`, `available`, or remove the item; another stall's item is `404` |
+| `GET` | `/api/stalls/:id/logo` | signed in | A stall's photo or logo |
 | `GET` | `/api/check-ins/today` | admin | Check-ins today, slots open now and pass holders still to come; the first 50 open slots with their passes and check-ins (`?eventId=` narrows them) |
 
 Send the token as `Authorization: Bearer <token>`.
@@ -329,7 +348,7 @@ The ledger header, both ledger legs (gateway debit, wallet credit), the balance 
 
 ### Paying at stalls
 
-Stalls are paid outside the app, in one of two ways: with a paper coupon collected from the DoSM desk, or by UPI. Neither can be followed by the app as it happens, so stalls have no wallet, no scanner and no sales figures in Kaleido.
+Stalls are paid outside the app, in one of two ways: with a paper coupon collected from the DoSM desk, or by UPI. Neither can be followed by the app as it happens, so stalls have no wallet, no scanner and no sales figures in Kaleido. A stall's page in the app is its profile: what it sells and at what price, where it is and when it is open.
 
 An earlier version let a phone show a signed, single-use QR that a stall scanned to take money from the wallet or spend a coupon. It was removed once the fest settled on paper coupons and UPI. Its table, `qr_tokens`, and the triggers on it stay in the first migration, since applied migrations are never edited; nothing writes to them now.
 
@@ -569,6 +588,7 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 | `0006_coupon_orders.sql` | The `coupon_desk` role (DoSM), `coupon_offers`, and `coupon_orders` (ordered, then collected at the desk) with guard triggers |
 | `0007_event_fees.sql` | The `event_fee` ledger kind, the `FEST_FEES` system wallet, and each registration's fee and payment, checked by a trigger |
 | `0008_event_review.sql` | Event approval: each event's type, preferred time and review (status, note, reviewer), `bookings.event_id`, and triggers so only approved events get rooms and slots. Existing events count as approved |
+| `0009_stalls.sql` | Stall profiles: `stalls` (kind, area, stall number, description; vendor accounts only), `stall_logos`, `stall_hours` (closed, or open from one time to another, per day) and `stall_items` (name, price, available; one name once per stall). The vendor role's description now says what a stall does in the app |
 
 - **To change the schema,** add a file with the next number (`NNNN_short_name.sql`) and run `npm run db:migrate`.
 - **Never edit a migration that has been applied.** The runner records each applied file in a `schema_migrations` table with a SHA-256 checksum. It refuses to run if an applied file has changed, been renamed or deleted, or if a new file is numbered below one already applied. Every database built from this repository then has the same history. Line endings don't count as a change.
@@ -581,4 +601,4 @@ The database is built from numbered SQL files in [`server/db/migrations/`](serve
 
 ## Database tables
 
-`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `coupon_offers`, `coupon_orders`, `qr_tokens` (unused since stall payments left the app), `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).
+`roles`, `users`, `wallets`, `ledger_transactions`, `ledger_entries`, `coupons`, `coupon_offers`, `coupon_orders`, `qr_tokens` (unused since stall payments left the app), `rooms`, `bookings`, `events`, `event_posters`, `event_slots`, `registrations`, `passes`, `check_ins`, `stalls`, `stall_logos`, `stall_hours`, `stall_items`, `audit_log`, `schema_migrations`. The [architecture doc](docs/ARCHITECTURE.md#the-data) has the diagram. Money is always stored as integer paise (₹1 = 100 paise).

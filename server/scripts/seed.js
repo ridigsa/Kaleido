@@ -28,6 +28,10 @@ export const DEMO_USERS = [
     facultyAdviser: 'Demo Faculty Adviser',
   },
   { email: 'vendor@kaleido.test', fullName: 'Chai Corner Owner', role: 'vendor', orgName: 'Chai Corner Stall' },
+  // More stalls for the Stalls list; they have no demo sign-in button.
+  { email: 'momos@kaleido.test', fullName: 'Momo Point Owner', role: 'vendor', orgName: 'Momo Point' },
+  { email: 'merch@kaleido.test', fullName: 'Fest Merch Lead', role: 'vendor', orgName: 'Kaleido Merch' },
+  { email: 'games@kaleido.test', fullName: 'Game Zone Lead', role: 'vendor', orgName: 'Ring Toss and Darts' },
   { email: 'admin@kaleido.test', fullName: 'Fest Admin', role: 'admin' },
   {
     email: 'dosm@kaleido.test',
@@ -42,6 +46,67 @@ export const DEMO_COUPON_OFFERS = [
   { label: 'Snack coupon', valuePaise: 5_000 },
   { label: 'Food court coupon', valuePaise: 10_000 },
   { label: 'Merch coupon', valuePaise: 20_000 },
+];
+
+// Placeholder stalls and menus until the real ones are known: prices in
+// rupees, and the hours each stall keeps on every fest day.
+export const DEMO_STALLS = [
+  {
+    email: 'vendor@kaleido.test',
+    kind: 'drinks',
+    area: 'Food court',
+    stallNumber: '4',
+    description: 'Tea, coffee and something to go with them, all day.',
+    hours: ['08:00', '23:00'],
+    items: [
+      ['Masala chai', 20],
+      ['Filter coffee', 30],
+      ['Lemon iced tea', 40],
+      ['Bun maska', 35],
+      ['Samosa (2)', 30],
+    ],
+  },
+  {
+    email: 'momos@kaleido.test',
+    kind: 'food',
+    area: 'Food court',
+    stallNumber: '7',
+    description: 'Steamed and fried momos, and thukpa for the cold nights.',
+    hours: ['12:00', '01:00'],
+    items: [
+      ['Veg momos (6)', 60],
+      ['Chicken momos (6)', 80],
+      ['Fried momos (6)', 90],
+      ['Thukpa', 100],
+    ],
+  },
+  {
+    email: 'merch@kaleido.test',
+    kind: 'merch',
+    area: 'Main lawn',
+    stallNumber: '1',
+    description: 'This year’s fest T-shirts, hoodies and stickers.',
+    hours: ['10:00', '20:00'],
+    items: [
+      ['Fest T-shirt', 450],
+      ['Hoodie', 900],
+      ['Tote bag', 200],
+      ['Sticker pack', 50],
+    ],
+  },
+  {
+    email: 'games@kaleido.test',
+    kind: 'games',
+    area: 'Near the OAT',
+    stallNumber: '3',
+    description: 'Ring toss and darts, with small prizes.',
+    hours: ['16:00', '22:00'],
+    items: [
+      ['Ring toss (5 rings)', 30],
+      ['Darts (3 throws)', 40],
+      ['Lucky draw ticket', 20],
+    ],
+  },
 ];
 
 // F101, F102 ... F109
@@ -143,6 +208,46 @@ export async function seed(client) {
   }
   console.log(`  ${DEMO_COUPON_OFFERS.length} coupon offers`);
   await seedDemoEvents(client);
+  await seedDemoStalls(client);
+}
+
+// Each demo stall's details, its hours on today and every fest day still to
+// come, and its price list. A stall that already has items or hours keeps
+// them, so a vendor's own changes survive a re-seed.
+async function seedDemoStalls(client) {
+  const { rows: days } = await client.query(
+    `SELECT DISTINCT to_char((starts_at AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS day
+       FROM event_slots WHERE ends_at > now()
+     UNION
+     SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD')`,
+  );
+  for (const stall of DEMO_STALLS) {
+    const { rows } = await client.query('SELECT id FROM users WHERE email = $1', [stall.email]);
+    const vendorId = rows[0].id;
+    await client.query(
+      `INSERT INTO stalls (vendor_id, kind, area, stall_number, description) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (vendor_id) DO NOTHING`,
+      [vendorId, stall.kind, stall.area, stall.stallNumber, stall.description],
+    );
+    for (const { day } of days) {
+      await client.query(
+        `INSERT INTO stall_hours (vendor_id, day, opens_at, closes_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (vendor_id, day) DO NOTHING`,
+        [vendorId, day, ...stall.hours],
+      );
+    }
+    const { rows: listed } = await client.query('SELECT 1 FROM stall_items WHERE vendor_id = $1 LIMIT 1', [vendorId]);
+    if (listed.length > 0) continue;
+    for (const [name, rupees] of stall.items) {
+      // clock_timestamp, not now(): now() is the same all through one transaction,
+      // and the price list is shown in the order items were added.
+      await client.query(
+        'INSERT INTO stall_items (vendor_id, name, price_paise, created_at) VALUES ($1, $2, $3, clock_timestamp())',
+        [vendorId, name, rupees * 100],
+      );
+    }
+  }
+  console.log(`  ${DEMO_STALLS.length} stalls`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

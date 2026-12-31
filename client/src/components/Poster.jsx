@@ -18,8 +18,9 @@ export function posterProblem(file) {
  * them directly: the image is fetched with the token and shown from a blob
  * URL. The URL from the API changes with the image, so the cache never shows
  * an old poster. Events without one show a plain tile with the initial.
+ * A stall's photo or logo uses it too, with its own alt text.
  */
-export default function Poster({ url, title, size = 'small' }) {
+export default function Poster({ url, title, size = 'small', alt = `Poster for ${title}` }) {
   const poster = useQuery({
     queryKey: ['poster', url],
     queryFn: () => apiBlob(url.replace(/^\/api/, '')),
@@ -32,9 +33,7 @@ export default function Poster({ url, title, size = 'small' }) {
   const [brokenSrc, setBrokenSrc] = useState(null);
 
   if (src && src !== brokenSrc) {
-    return (
-      <img className={`poster poster-${size}`} src={src} alt={`Poster for ${title}`} onError={() => setBrokenSrc(src)} />
-    );
+    return <img className={`poster poster-${size}`} src={src} alt={alt} onError={() => setBrokenSrc(src)} />;
   }
   return (
     <div className={`poster poster-${size} poster-empty`} aria-hidden="true">
