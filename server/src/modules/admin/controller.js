@@ -1,4 +1,6 @@
 // Shapes the JSON for the admin pages. Only the fields listed here leave the server.
+import { parseOr400 } from '../../lib/errors.js';
+import * as schemas from './schemas.js';
 import * as service from './service.js';
 
 export async function listUsers(req, res) {
@@ -48,5 +50,43 @@ export async function home(req, res) {
       eventFeesPaise: paise('event_fee'),
       couponsPaise: paise('coupon_purchase'),
     },
+  });
+}
+
+export async function auditLog(req, res) {
+  const query = parseOr400(schemas.auditQuery, req.query);
+  const { rows, nextCursor } = await service.auditLog(query);
+  res.json({
+    entries: rows.map((row) => ({
+      id: row.id,
+      at: row.created_at,
+      action: row.action,
+      group: row.group,
+      // Nobody is signed in for a failed sign-in; the email tried is in details.
+      actor: row.actor_id
+        ? {
+            id: row.actor_id,
+            name: row.actor_name,
+            email: row.actor_email,
+            role: row.actor_role,
+            orgType: row.actor_org_type,
+          }
+        : null,
+      subject: row.subject,
+      room: row.room,
+      details: row.details,
+    })),
+    nextCursor,
+  });
+}
+
+export async function auditToday(req, res) {
+  const { counts, byGroup, failed } = await service.auditToday();
+  res.json({
+    actions: counts.actions,
+    people: counts.people,
+    failedSignIns: counts.failed_sign_ins,
+    byGroup,
+    latestFailedSignIns: failed.map((row) => ({ id: row.id, at: row.created_at, email: row.email })),
   });
 }

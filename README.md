@@ -15,7 +15,7 @@ Built on the PERN stack: **PostgreSQL**, **Express**, **React** (Vite) and **Nod
 | 5. Accounts | Visitor accounts, departments as organisers, password change required at first sign-in | Done |
 | 6. Events (API) | Events in approved room bookings, slot registration with seat limits, signed passes, gate check-in, footfall | Done |
 | 7. Event pages | Event list and page, my schedule with pass QR, room bookings, organiser forms, footfall, gate screen | Done |
-| 8. Wallet and admin pages | Top-up screen; admin Home, Rooms, Users, Money, statistics for every club, Audit log, Announcements | In progress: wallet page, admin Home and Rooms done |
+| 8. Wallet and admin pages | Top-up screen; admin Home, Rooms, Users, Money, statistics for every club, Audit log, Announcements | In progress: wallet page, admin Home, Rooms and Audit log done |
 
 ## Quick start
 
@@ -182,7 +182,7 @@ A side panel on the left lists the pages for the kind of account signed in, in t
 | Club or department | My events, Event requests, Registrations and passes, Event statistics, Events, Profile |
 | Vendor | Stall profile, Events, Profile |
 | Coupon desk (DoSM) | Coupon desk, Events, Profile |
-| Admin | Home, Bookings, Manage events, Gate check-in, Rooms, Users, Events, Profile |
+| Admin | Home, Bookings, Manage events, Gate check-in, Rooms, Users, Audit log, Events, Profile |
 
 The top bar shows today's date on the campus clock, a dark-mode switch and the signed-in person, which links to Profile. Dark mode follows the system setting until it is switched; the choice is kept in the browser. The look comes from five greens (`#0F2A1D`, `#375534`, `#6B9071`, `#AEC3B0`, `#E3EED4`) on an ombre background, set as colour tokens at the top of `client/src/styles.css`.
 
@@ -209,6 +209,7 @@ The top bar shows today's date on the campus clock, a dark-mode switch and the s
 | Stalls | `/stalls` | Students, visitors | How many stalls there are and how many are open today. Chips for each kind of stall present (Food, Drinks, Merch, Games, Other). Each stall as a card: its picture, name, kind and place; today's hours (or Closed today, or no hours yet); its description; the items it marks available with their prices; and its hours on the other fest days, folded away. Paying happens at the stall, with a paper coupon or UPI |
 | Campus map | `/map` | Everyone | The campus and academic-block maps drawn by the Journalism Club, each with a full-size link |
 | Profile | `/profile` | Everyone | Name, email and club or department; for students and guests, who sees what of them (the DoSM desk: first name; the admins at the gate: full name; an event's organisers: first name and student ID); change password; log out, or sign out on every device; what the role can do. `/account` opens it too |
+| Audit log | `/audit` | Admins | Actions today, people today and failed sign-ins today. Chips for each kind of action (sign-ins, accounts, money, events, rooms, coupons, stalls), a search by name or email (Enter to search) and a day. Every action newest first, 50 at a time with Show more: when, who (name and role, or the email tried for a failed sign-in), what in plain words and its kind, and Details for everything recorded with it. IP addresses and browsers are not shown. Below, today's actions by kind as bars and the latest failed sign-ins with the email tried and when |
 | Users | `/users` | Admins | Every account with its role, wallet balance and last sign-in, and counts of students and guests |
 
 Every screen has a loading, an empty and an error state. An error shows the server's message and its `code`, plus the request ID when the server sends one, so a failure can be found in the server log.
@@ -264,6 +265,8 @@ All responses are JSON. Errors look like `{ "error": { "code": "...", "message":
 | `GET` | `/api/auth/me` | signed in | Current user (including `mustChangePassword`, a student's `studentId` and a club's `facultyAdviser`) and their permissions. There is no endpoint to change these details |
 | `POST` | `/api/auth/change-password` | signed in | `{ currentPassword, newPassword }` → `{ token, user, permissions }`. Signs out every other device |
 | `POST` | `/api/auth/logout-all` | signed in | Revoke every token for this user on every device |
+| `GET` | `/api/admin/audit` | admin | The audit log, newest first, 50 at a time: `group` (signin, accounts, money, events, rooms, coupons, stalls), `q` (a name or email, matched anywhere and taken literally), `day` (YYYY-MM-DD on the campus clock) and `before` (the `nextCursor` of the page before). Each entry has who did it, what it was about (`subject`, and `room` for bookings) and its details; no IP address or browser |
+| `GET` | `/api/admin/audit/today` | admin | Today's actions, people and failed sign-ins, actions by group (every group, 0 where quiet) and the 10 latest failed sign-ins with the email tried |
 | `GET` | `/api/admin/home` | admin | Today on the campus clock: `liveNow`, `checkedInToday`, every slot starting today with its event, host, room, seats, registered, passes and check-ins and whether it is `live`; `checkInsByHour` from the first check-in to the current hour; event requests and bookings `waiting`, with the oldest of each; and `moneyToday` (top-ups, event fees, coupons sold) |
 | `GET` | `/api/admin/users` | admin | All users with wallet balances |
 | `GET` | `/api/wallet` | student, visitor | Own balance, spending by category (`events`, `coupons`) and number of top-ups |

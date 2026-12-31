@@ -17,6 +17,7 @@ import Profile from './pages/Profile.jsx';
 import Schedule from './pages/Schedule.jsx';
 
 // Organiser pages load only when opened, so attendees' phones never download them.
+const AuditLog = lazy(() => import('./pages/AuditLog.jsx'));
 const Bookings = lazy(() => import('./pages/Bookings.jsx'));
 const Desk = lazy(() => import('./pages/Desk.jsx'));
 const Gate = lazy(() => import('./pages/Gate.jsx'));
@@ -158,6 +159,14 @@ export default function App() {
           element={
             <Allowed permission="stall:read">
               <Stalls />
+            </Allowed>
+          }
+        />
+        <Route
+          path="audit"
+          element={
+            <Allowed permission="audit:read">
+              <AuditLog />
             </Allowed>
           }
         />

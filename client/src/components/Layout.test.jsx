@@ -21,7 +21,10 @@ describe('side panel', () => {
     ['dosm', ['Coupon desk', 'Events', 'Profile']],
     ['club', ['My events', 'Event requests', 'Registrations and passes', 'Event statistics', 'Events', 'Profile']],
     ['vendor', ['Stall profile', 'Events', 'Profile']],
-    ['admin', ['Home', 'Bookings', 'Manage events', 'Gate check-in', 'Rooms', 'Users', 'Events', 'Profile']],
+    [
+      'admin',
+      ['Home', 'Bookings', 'Manage events', 'Gate check-in', 'Rooms', 'Users', 'Audit log', 'Events', 'Profile'],
+    ],
   ])('shows a %s only their own pages, in order', async (role, expected) => {
     fakeApi(signedInAs(users[role]));
     renderApp('/profile');

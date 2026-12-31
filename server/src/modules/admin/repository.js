@@ -1,4 +1,5 @@
 // SQL for the admin pages. Each function takes `db`: the pool, or a transaction client.
+import { AUDIT_GROUPS } from './audit-groups.js';
 
 const FEST_TIME_ZONE = 'Asia/Kolkata';
 // Today on the campus clock, and the moments it starts and ends.
@@ -89,6 +90,109 @@ export async function moneyToday(db) {
       WHERE t.created_at >= ${TODAY_STARTS} AND t.created_at < ${TODAY_ENDS}
         AND t.kind IN ('topup', 'event_fee', 'coupon_purchase')
       GROUP BY t.kind`,
+  );
+  return rows;
+}
+
+// The group of `column` as SQL. Built from the constants above, never from a request.
+const groupOf = (column) =>
+  `CASE ${AUDIT_GROUPS.map(([key, { actions = [], prefixes = [] }]) => {
+    const tests = [
+      ...actions.map((action) => `${column} = '${action}'`),
+      ...prefixes.map((prefix) => `starts_with(${column}, '${prefix}')`),
+    ];
+    return `WHEN ${tests.join(' OR ')} THEN '${key}'`;
+  }).join(' ')} ELSE 'other' END`;
+
+// The moment a campus day (YYYY-MM-DD) starts.
+const DAY_STARTS = (param) => `(${param}::date::timestamp AT TIME ZONE '${FEST_TIME_ZONE}')`;
+
+/**
+ * One page of the audit log, newest first: `limit` rows older than `before`
+ * (an audit id), narrowed by group, by a person (`pattern`, an ILIKE pattern
+ * on the actor's name or email, or the email a failed sign-in tried) and by
+ * campus day. Each row names what it was about where that can be looked up:
+ * the event, room, account, coupon offer or stall. IP addresses and browsers
+ * are left out.
+ */
+export async function auditPage(db, { group, pattern, day, before, limit }) {
+  const { rows } = await db.query(
+    `SELECT a.id, a.created_at, a.action, a.group, a.actor_id, a.actor_role, a.details,
+            u.full_name AS actor_name, u.email AS actor_email, u.org_type AS actor_org_type,
+            subject.name AS subject, subject.room AS room
+       FROM (
+         SELECT l.id, l.created_at, l.action, l.actor_id, l.actor_role, l.entity_type, l.entity_id, l.details,
+                ${groupOf('l.action')} AS "group"
+           FROM audit_log l
+           LEFT JOIN users who ON who.id = l.actor_id
+          WHERE ($1::text IS NULL OR ${groupOf('l.action')} = $1)
+            AND ($2::text IS NULL OR who.full_name ILIKE $2 OR who.email ILIKE $2 OR l.details->>'email' ILIKE $2)
+            AND ($3::date IS NULL
+                 OR (l.created_at >= ${DAY_STARTS('$3')} AND l.created_at < ${DAY_STARTS('$3')} + interval '1 day'))
+            AND ($4::bigint IS NULL OR l.id < $4)
+          ORDER BY l.id DESC
+          LIMIT $5
+       ) a
+       LEFT JOIN users u ON u.id = a.actor_id
+       LEFT JOIN LATERAL (
+         SELECT CASE a.entity_type
+                  WHEN 'event' THEN (SELECT title FROM events WHERE id = a.entity_id::uuid)
+                  WHEN 'event_slot' THEN (SELECT title FROM events WHERE id = (a.details->>'eventId')::uuid)
+                  WHEN 'pass' THEN (SELECT title FROM events WHERE id = (a.details->>'eventId')::uuid)
+                  WHEN 'booking' THEN (SELECT e.title FROM bookings b JOIN events e ON e.id = b.event_id
+                                        WHERE b.id = a.entity_id::uuid)
+                  WHEN 'room' THEN (SELECT name FROM rooms WHERE id = a.entity_id::uuid)
+                  WHEN 'user' THEN (SELECT full_name FROM users WHERE id = a.entity_id::uuid)
+                  WHEN 'coupon_offer' THEN (SELECT label FROM coupon_offers WHERE id = a.entity_id::uuid)
+                  WHEN 'coupon_order' THEN (SELECT label FROM coupon_orders WHERE id = a.entity_id::uuid)
+                  WHEN 'stall' THEN (SELECT org_name FROM users WHERE id = a.entity_id::uuid)
+                  WHEN 'stall_item' THEN coalesce((SELECT name FROM stall_items WHERE id = a.entity_id::uuid),
+                                                  a.details->>'name')
+                END AS name,
+                CASE a.entity_type
+                  WHEN 'booking' THEN (SELECT r.name FROM bookings b JOIN rooms r ON r.id = b.room_id
+                                        WHERE b.id = a.entity_id::uuid)
+                END AS room
+       ) subject ON true
+      ORDER BY a.id DESC`,
+    [group ?? null, pattern ?? null, day ?? null, before ?? null, limit],
+  );
+  return rows;
+}
+
+/** Today in the audit log: how many actions, by how many people, how many failed sign-ins. */
+export async function auditTodayCounts(db) {
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS actions,
+            count(DISTINCT actor_id)::int AS people,
+            (count(*) FILTER (WHERE action = 'auth.login_failed'))::int AS failed_sign_ins
+       FROM audit_log
+      WHERE created_at >= ${TODAY_STARTS} AND created_at < ${TODAY_ENDS}`,
+  );
+  return rows[0];
+}
+
+/** Today's actions counted by group. Groups with none are left out. */
+export async function auditTodayByGroup(db) {
+  const { rows } = await db.query(
+    `SELECT ${groupOf('action')} AS "group", count(*)::int AS count
+       FROM audit_log
+      WHERE created_at >= ${TODAY_STARTS} AND created_at < ${TODAY_ENDS}
+      GROUP BY 1`,
+  );
+  return rows;
+}
+
+/** Today's latest failed sign-ins: the email tried and when. */
+export async function failedSignInsToday(db, limit) {
+  const { rows } = await db.query(
+    `SELECT id, created_at, details->>'email' AS email
+       FROM audit_log
+      WHERE action = 'auth.login_failed'
+        AND created_at >= ${TODAY_STARTS} AND created_at < ${TODAY_ENDS}
+      ORDER BY id DESC
+      LIMIT $1`,
+    [limit],
   );
   return rows;
 }

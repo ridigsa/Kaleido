@@ -2119,7 +2119,8 @@ th[scope='row'] {
 }
 
 /* Rooms (admins) */
-.room-filters {
+.room-filters,
+.audit-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -2130,6 +2131,12 @@ th[scope='row'] {
 .room-filters .field {
   margin: 0;
   min-width: 16rem;
+}
+.audit-filters .field {
+  margin: 0;
+}
+.audit-filters .search-form {
+  margin-left: auto;
 }
 .headline-tag {
   margin-left: 0.5rem;
@@ -2763,4 +2770,48 @@ th[scope='row'] {
 .stall-days dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
+}
+
+/* Audit log */
+.audit-table {
+  margin-bottom: 0.5rem;
+}
+.audit-table .row-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.audit-table tr.is-open {
+  background: var(--soft-fill);
+}
+.audit-details td {
+  background: var(--soft-fill);
+}
+.audit-details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+}
+.audit-details dt {
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+.audit-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.failed-sign-ins {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+.failed-sign-ins li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.failed-email {
+  overflow-wrap: anywhere;
 }
