@@ -1,4 +1,4 @@
-// The admin pages: the day at a glance on Home, every account on Users, and the audit log.
+// The admin pages: the day at a glance on Home, every account on Users, the audit log and the fest's money.
 import { randomInt } from 'node:crypto';
 import { hashPassword } from '../../auth/passwords.js';
 import { pool, withTransaction } from '../../db.js';
@@ -161,4 +161,72 @@ export function fillGroups(rows) {
   const groups = AUDIT_GROUP_KEYS.map((group) => ({ group, count: count(group) }));
   if (count('other') > 0) groups.push({ group: 'other', count: count('other') });
   return groups;
+}
+
+export const MONEY_PAGE_SIZE = 50;
+
+// The Money page's filter chips, as the ledger kinds each one shows.
+export const MONEY_FILTERS = Object.freeze({
+  topups: ['topup'],
+  events: ['event_fee'],
+  coupons: ['coupon_purchase'],
+});
+const ALL_MONEY_KINDS = Object.values(MONEY_FILTERS).flat();
+
+/**
+ * Where the fest's money came from, by day, and where it sits now. Read in
+ * one snapshot, so a top-up landing mid-read can't make the totals and the
+ * balances disagree.
+ */
+export async function money() {
+  const { byDay, balances } = await withTransaction(async (client) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+    return { byDay: await repo.moneyByDay(client), balances: await repo.moneyBalances(client) };
+  });
+  return summariseMoney(byDay, balances);
+}
+
+/**
+ * The totals, the days and the balances, and whether they add up: money only
+ * enters through a top-up, and event fees and coupons are paid from wallets,
+ * so what sits in wallets, FEST_FEES and COUPON_FLOAT is everything ever
+ * topped up. Anything else means money moved some other way.
+ */
+export function summariseMoney(byDay, balances) {
+  const days = byDay.map((row) => ({
+    day: row.day,
+    topUpsPaise: row.top_ups,
+    eventFeesPaise: row.event_fees,
+    couponsPaise: row.coupons,
+  }));
+  const total = (key) => days.reduce((sum, day) => sum + day[key], 0);
+  const totals = {
+    topUpsPaise: total('topUpsPaise'),
+    eventFeesPaise: total('eventFeesPaise'),
+    couponsPaise: total('couponsPaise'),
+  };
+  const held = balances.wallets + balances.fest_fees + balances.coupon_float;
+  return {
+    totals,
+    byDay: days,
+    sits: {
+      walletsPaise: balances.wallets,
+      festFeesPaise: balances.fest_fees,
+      couponFloatPaise: balances.coupon_float,
+      toppedUpPaise: totals.topUpsPaise,
+      addsUp: held === totals.topUpsPaise,
+    },
+  };
+}
+
+/** One page of money transactions across every account, newest first. */
+export async function moneyTransactions({ kind, day, before, limit = MONEY_PAGE_SIZE }) {
+  const rows = await repo.moneyPage(pool, {
+    kinds: kind ? MONEY_FILTERS[kind] : ALL_MONEY_KINDS,
+    day,
+    before,
+    limit: limit + 1,
+  });
+  const page = rows.slice(0, limit);
+  return { rows: page, nextCursor: rows.length > limit ? page.at(-1).id : null };
 }

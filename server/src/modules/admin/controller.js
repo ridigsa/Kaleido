@@ -105,3 +105,24 @@ export async function auditToday(req, res) {
     latestFailedSignIns: failed.map((row) => ({ id: row.id, at: row.created_at, email: row.email })),
   });
 }
+
+export async function money(req, res) {
+  res.json(await service.money());
+}
+
+export async function moneyTransactions(req, res) {
+  const query = parseOr400(schemas.moneyQuery, req.query);
+  const { rows, nextCursor } = await service.moneyTransactions(query);
+  res.json({
+    transactions: rows.map((row) => ({
+      id: row.id,
+      at: row.created_at,
+      kind: row.kind,
+      // First name only: enough to tell payments apart, no more.
+      payer: row.payer_first_name,
+      for: row.what_for,
+      amountPaise: row.amount_paise,
+    })),
+    nextCursor,
+  });
+}

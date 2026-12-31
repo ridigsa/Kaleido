@@ -2121,7 +2121,8 @@ th[scope='row'] {
 /* Rooms (admins) */
 .room-filters,
 .audit-filters,
-.user-filters {
+.user-filters,
+.money-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -2134,7 +2135,8 @@ th[scope='row'] {
   margin: 0;
   min-width: 16rem;
 }
-.audit-filters .field {
+.audit-filters .field,
+.money-filters .field {
   margin: 0;
 }
 .audit-filters .search-form {
@@ -2926,4 +2928,44 @@ th[scope='row'] {
 }
 .by-role {
   width: 100%;
+}
+
+/* Money (admins) */
+.money-by-day tbody + tbody tr:first-child > * {
+  border-top: 2px solid var(--border);
+}
+.money-by-day th {
+  white-space: nowrap;
+}
+.money-by-day th[scope='rowgroup'] {
+  vertical-align: top;
+}
+.money-sits {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+}
+.money-sits .stat dd.cell-sub {
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+.adds-up {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+.adds-up svg {
+  flex: none;
+  margin-top: 0.1rem;
+}
+.adds-up.is-off {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.money-table .num {
+  white-space: nowrap;
 }

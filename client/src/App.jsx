@@ -28,6 +28,7 @@ const Statistics = lazy(() => import('./pages/Statistics.jsx'));
 const StallProfile = lazy(() => import('./pages/StallProfile.jsx'));
 const Stalls = lazy(() => import('./pages/Stalls.jsx'));
 const ManageEvent = lazy(() => import('./pages/ManageEvent.jsx'));
+const Money = lazy(() => import('./pages/Money.jsx'));
 const MyEvents = lazy(() => import('./pages/MyEvents.jsx'));
 const EventRequests = lazy(() => import('./pages/EventRequests.jsx'));
 const RequestBooking = lazy(() => import('./pages/RequestBooking.jsx'));
@@ -199,6 +200,14 @@ export default function App() {
           element={
             <Allowed permission="booking:request">
               <RequestBooking />
+            </Allowed>
+          }
+        />
+        <Route
+          path="money"
+          element={
+            <Allowed permission="money:read">
+              <Money />
             </Allowed>
           }
         />

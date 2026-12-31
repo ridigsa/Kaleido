@@ -243,3 +243,68 @@ export async function failedSignInsToday(db, limit) {
   );
   return rows;
 }
+
+// The money the Money page follows: what is added to wallets and the two
+// things a wallet pays for. Each has one credit leg, so a transaction's
+// amount is that leg. Kinds are compared as text, as on the wallet page.
+const MONEY_KINDS = `('topup', 'event_fee', 'coupon_purchase')`;
+const CAMPUS_DAY = (column) => `(${column} AT TIME ZONE '${FEST_TIME_ZONE}')::date`;
+
+/** Money in, by campus day and kind, oldest day first. Days with none are left out. */
+export async function moneyByDay(db) {
+  const { rows } = await db.query(
+    `SELECT ${CAMPUS_DAY('t.created_at')}::text AS day,
+            coalesce(sum(e.amount_paise) FILTER (WHERE t.kind::text = 'topup'), 0)::bigint AS top_ups,
+            coalesce(sum(e.amount_paise) FILTER (WHERE t.kind::text = 'event_fee'), 0)::bigint AS event_fees,
+            coalesce(sum(e.amount_paise) FILTER (WHERE t.kind::text = 'coupon_purchase'), 0)::bigint AS coupons
+       FROM ledger_transactions t
+       JOIN ledger_entries e ON e.txn_id = t.id AND e.amount_paise > 0
+      WHERE t.kind::text IN ${MONEY_KINDS}
+      GROUP BY 1
+      ORDER BY 1`,
+  );
+  return rows;
+}
+
+/**
+ * Where the money sits now: everything still in people's wallets, the event
+ * fees held in FEST_FEES for the students' union, and coupons sold in
+ * COUPON_FLOAT.
+ */
+export async function moneyBalances(db) {
+  const { rows } = await db.query(
+    `SELECT (SELECT coalesce(sum(balance_paise), 0)::bigint FROM wallets WHERE owner_id IS NOT NULL) AS wallets,
+            (SELECT balance_paise FROM wallets WHERE system_code = 'FEST_FEES') AS fest_fees,
+            (SELECT balance_paise FROM wallets WHERE system_code = 'COUPON_FLOAT') AS coupon_float`,
+  );
+  return rows[0];
+}
+
+/**
+ * One page of money transactions across every account, newest first: `limit`
+ * rows whose credit leg is older than `before` (a ledger entry id; ids only
+ * grow, so pages never repeat or skip a row while new money arrives),
+ * narrowed to `kinds` and to one campus day. The payer is named by first
+ * name only.
+ */
+export async function moneyPage(db, { kinds, day, before, limit }) {
+  const { rows } = await db.query(
+    `SELECT e.id, t.kind::text AS kind, t.created_at, e.amount_paise,
+            nullif(split_part(btrim(u.full_name), ' ', 1), '') AS payer_first_name,
+            CASE t.kind::text
+              WHEN 'event_fee' THEN t.metadata->>'eventTitle'
+              WHEN 'coupon_purchase' THEN t.metadata->>'label'
+            END AS what_for
+       FROM ledger_entries e
+       JOIN ledger_transactions t ON t.id = e.txn_id
+       LEFT JOIN users u ON u.id = t.initiated_by
+      WHERE e.amount_paise > 0
+        AND t.kind::text = ANY ($1::text[])
+        AND ($2::date IS NULL OR (t.created_at >= ${DAY_STARTS('$2')} AND t.created_at < ${DAY_STARTS('($2::date + 1)')}))
+        AND ($3::bigint IS NULL OR e.id < $3)
+      ORDER BY e.id DESC
+      LIMIT $4`,
+    [kinds, day ?? null, before ?? null, limit],
+  );
+  return rows;
+}

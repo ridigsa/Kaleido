@@ -23,7 +23,18 @@ describe('side panel', () => {
     ['vendor', ['Stall profile', 'Events', 'Profile']],
     [
       'admin',
-      ['Home', 'Bookings', 'Manage events', 'Gate check-in', 'Rooms', 'Users', 'Audit log', 'Events', 'Profile'],
+      [
+        'Home',
+        'Bookings',
+        'Manage events',
+        'Gate check-in',
+        'Rooms',
+        'Users',
+        'Money',
+        'Audit log',
+        'Events',
+        'Profile',
+      ],
     ],
   ])('shows a %s only their own pages, in order', async (role, expected) => {
     fakeApi(signedInAs(users[role]));

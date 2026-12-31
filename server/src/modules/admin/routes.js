@@ -6,6 +6,8 @@
 // PATCH /api/admin/users/:id     switch an account off or back on
 // GET   /api/admin/audit         the audit log, 50 at a time, by group, person, account and day
 // GET   /api/admin/audit/today   today's actions, people, groups and failed sign-ins
+// GET   /api/admin/money         money in by kind and day, where it sits, and whether that adds up
+// GET   /api/admin/money/transactions  every top-up, event fee and coupon order, 50 at a time
 
 import { Router } from 'express';
 import { authenticate, requirePermission } from '../../middleware/auth.js';
@@ -20,3 +22,5 @@ adminRouter.post('/users', requirePermission('user:manage'), controller.createAc
 adminRouter.patch('/users/:id', requirePermission('user:manage'), controller.changeAccount);
 adminRouter.get('/audit', requirePermission('audit:read'), controller.auditLog);
 adminRouter.get('/audit/today', requirePermission('audit:read'), controller.auditToday);
+adminRouter.get('/money', requirePermission('money:read'), controller.money);
+adminRouter.get('/money/transactions', requirePermission('money:read'), controller.moneyTransactions);

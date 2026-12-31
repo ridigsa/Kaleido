@@ -40,3 +40,10 @@ export const newAccount = z
   });
 
 export const accountChange = z.object({ isActive: z.boolean({ error: 'Say whether the account is on' }) });
+
+export const moneyQuery = z.object({
+  kind: z.enum(['topups', 'events', 'coupons'], { error: 'Choose topups, events or coupons' }).optional(),
+  day: z.iso.date({ error: 'Give the day as YYYY-MM-DD' }).optional(),
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+});

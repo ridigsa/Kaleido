@@ -29,6 +29,7 @@ export const PERMISSIONS = Object.freeze({
   'dashboard:view':  ['admin'],
   'user:manage':     ['admin'],
   'audit:read':      ['admin'],
+  'money:read':      ['admin'],             // the fest's money; clubs never see it
 });
 
 for (const [permission, roles] of Object.entries(PERMISSIONS)) {
