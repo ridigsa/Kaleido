@@ -259,3 +259,11 @@ if student passes are off then the footfall is the number of students whove regi
 
 **Work:** Removed both from the profile page for every role, with their styles. The two tests for the privacy card became one per demo role that checks neither shows, and putting either back fails them. Client tests 271/271, build OK, and the student profile checked in a browser.
 
+**Prompt:** Push it
+
+**Work:** Pushed the profile change to origin main as a fast-forward.
+
+**Prompt:** Create the architecture doc and security and failure doc (a screenshot of the brief's deliverables: an architecture doc with a system diagram, DB schema, tech choices and reasons; a one-page note on fraud, concurrency, crowd-peak load or network drops)
+
+**Work:** Both already existed, so they were checked against the brief. The architecture doc had the system diagram and the schema but no tech choices, so it gained a "Tech choices and why" table (database, SQL without an ORM, migrations, API, input checks, sign-in, QR codes, security middleware, logs, client, server state, forms, tests, local setup) and an opening that points to the three parts the brief asks for. The security note ran to about a page and a half, so it was rewritten shorter with the same facts, and measured in a browser at A4 width: 261 mm of the 267 mm a page with 15 mm margins holds, at 10.5 pt.
+

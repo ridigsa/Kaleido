@@ -12,8 +12,8 @@ Kaleido is an entry for the DADU Hackathon, 2nd semester 2026-27: *One Platform 
 | --- | --- |
 | Working prototype | [Quick start](#quick-start) runs it locally; the [demo walkthrough](#demo-walkthrough) goes through the core flows with the seeded accounts |
 | Source repo | This README: setup, [demo accounts](#demo-accounts) and seed data, [scripts](#scripts) and [tests](#tests) |
-| Architecture doc | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the system diagram, the database schema as an ER diagram, how each flow works, and every design decision with its reason |
-| Security and failure note | [docs/SECURITY.md](docs/SECURITY.md): fraud, concurrency, crowd-peak load and network drops |
+| Architecture doc | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the system diagram, the database schema as an ER diagram, the tech choices and why, how each flow works, and every design decision with its reason |
+| Security and failure note | [docs/SECURITY.md](docs/SECURITY.md): one page on fraud, concurrency, crowd-peak load and network drops |
 | AI use | [How AI was used](#how-ai-was-used); every prompt, oldest first, is in [AI_LOG.md](AI_LOG.md) |
 
 ### The baseline, item by item
@@ -202,7 +202,7 @@ The requirements and every product decision came from the author; the log record
 
 ```
 docker-compose.yml        Postgres 17 for local development
-docs/ARCHITECTURE.md      Diagrams (system, data, flows) and the reasons behind each design choice
+docs/ARCHITECTURE.md      Diagrams (system, data, flows), tech choices and the reasons behind each design choice
 docs/psql-booking-demo.md Walkthrough: watch the overlap rule work by hand in psql
 docs/SECURITY.md          Security and failure note: fraud, concurrency, load, network drops
 AI_LOG.md                 Every prompt given to the AI assistant, with what was done
